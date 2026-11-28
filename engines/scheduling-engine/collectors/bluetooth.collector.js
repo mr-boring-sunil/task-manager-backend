@@ -216,11 +216,26 @@ class BluetoothCollector {
         }
       });
 
-      // Start discovery and wait for the scan window before stopping
-      try {
-        child.stdin.write('power on\n');
-        child.stdin.write('scan on\n');
-      } catch (_) {}
+      let started = false;
+      const startScan = () => {
+        if (started) return;
+        started = true;
+        try {
+          child.stdin.write('power on\n');
+          child.stdin.write('scan on\n');
+        } catch (_) {}
+      };
+
+      child.stdout.on('data', (data) => {
+        const text = data.toString();
+        stdout += text;
+        if (!started && text.includes('bluetoothctl')) {
+          setTimeout(startScan, 200);
+        }
+      });
+
+      // Fallback if prompt wasn't matched
+      setTimeout(startScan, 600);
 
       const stopTimer = setTimeout(() => {
         try {
@@ -330,6 +345,7 @@ class BluetoothCollector {
     return new Promise((resolve) => {
       let stdout = '';
       let settled = false;
+      let pairingStarted = false;
 
       const child = spawn('bluetoothctl', [], {
         shell: false,
@@ -345,23 +361,47 @@ class BluetoothCollector {
         resolve(result);
       };
 
+      const startPairingSequence = () => {
+        if (pairingStarted || settled) return;
+        pairingStarted = true;
+        try {
+          child.stdin.write('power on\n');
+          setTimeout(() => { if (!settled) try { child.stdin.write('pairable on\n'); } catch (_) {} }, 250);
+          setTimeout(() => { if (!settled) try { child.stdin.write('agent DisplayYesNo\n'); } catch (_) {} }, 500);
+          setTimeout(() => { if (!settled) try { child.stdin.write('default-agent\n'); } catch (_) {} }, 800);
+          setTimeout(() => { if (!settled) try { child.stdin.write(`pair ${safeMac}\n`); } catch (_) {} }, 1100);
+        } catch (err) {
+          finish({ success: false, mac: safeMac, error: err.message });
+        }
+      };
+
       const timer = setTimeout(() => {
         finish({ success: false, mac: safeMac, error: 'Pairing timed out. Ensure the target device is in pairing mode.' });
-      }, 20000);
+      }, 25000);
 
       child.stdout.on('data', (chunk) => {
-        const text = chunk.toString();
-        stdout += text;
+        const clean = chunk.toString().replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+        stdout += clean;
 
-        // Auto-confirm SSP passkey confirmation prompts
-        if (/Confirm passkey.*\(yes\/no\)/i.test(text) || /Authorize service.*\(yes\/no\)/i.test(text)) {
+        if (!pairingStarted && (clean.includes('Agent registered') || clean.includes('[bluetoothctl]>'))) {
+          setTimeout(startPairingSequence, 250);
+        }
+
+        // Auto-confirm SSP passkey confirmation or service authorization prompts
+        if (/Confirm passkey.*\(yes\/no\)/i.test(clean) || /Authorize service.*\(yes\/no\)/i.test(clean) || /\(yes\/no\):/i.test(clean)) {
           try { child.stdin.write('yes\n'); } catch (_) {}
         }
 
-        if (/Pairing successful/i.test(stdout) || /Already Paired/i.test(stdout)) {
+        if (/Device\s+[0-9A-F:]+\s+not available/i.test(stdout)) {
+          finish({
+            success: false,
+            mac: safeMac,
+            error: 'Device not found in Bluetooth cache. Run "Scan for Devices" first and keep the device in pairing mode.',
+          });
+        } else if (/Pairing successful/i.test(stdout) || /Already Paired/i.test(stdout)) {
           try { child.stdin.write(`trust ${safeMac}\n`); } catch (_) {}
-          setTimeout(() => finish({ success: true, mac: safeMac }), 400);
-        } else if (/Failed to pair/i.test(stdout) || /Authentication Failed/i.test(stdout) || /AuthenticationCanceled/i.test(stdout)) {
+          setTimeout(() => finish({ success: true, mac: safeMac }), 500);
+        } else if (/Failed to pair/i.test(stdout) || /Authentication Failed/i.test(stdout) || /AuthenticationCanceled/i.test(stdout) || /AuthenticationTimeout/i.test(stdout)) {
           finish({ success: false, mac: safeMac, error: 'Pairing failed or was rejected by the remote device.' });
         }
       });
@@ -372,16 +412,8 @@ class BluetoothCollector {
         finish({ success: false, mac: safeMac, error: err.message });
       });
 
-      // Register agent and initiate pairing
-      try {
-        child.stdin.write('power on\n');
-        child.stdin.write('pairable on\n');
-        child.stdin.write('agent DisplayYesNo\n');
-        child.stdin.write('default-agent\n');
-        child.stdin.write(`pair ${safeMac}\n`);
-      } catch (err) {
-        finish({ success: false, mac: safeMac, error: err.message });
-      }
+      // Fallback in case initial prompt wasn't detected
+      setTimeout(startPairingSequence, 800);
     });
   }
 

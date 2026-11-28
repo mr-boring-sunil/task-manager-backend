@@ -5,6 +5,7 @@
  */
 
 const { randomUUID } = require('crypto');
+const dbConn = require('../database/connection');
 const bluetoothRepository = require('../database/repositories/bluetooth.repository');
 const auditService = require('../audit/audit.service');
 const { dseLogger } = require('../../../shared/logger/engineLogger');
@@ -29,9 +30,14 @@ class BluetoothService {
     const id = randomUUID();
 
     try {
-      // PAM-authenticated users may have synthetic IDs not present in SQLite users table
-      const validUserId =
-        user?.id && !String(user.id).startsWith('pam_') ? user.id : null;
+      // Only attach user_id if the user row actually exists in SQLite users table
+      let validUserId = null;
+      if (user?.id) {
+        try {
+          const row = dbConn.prepare('SELECT id FROM users WHERE id = ?').get(user.id);
+          if (row) validUserId = row.id;
+        } catch (_) {}
+      }
 
       // 1. Write to bluetooth_connections table
       bluetoothRepository.record({
