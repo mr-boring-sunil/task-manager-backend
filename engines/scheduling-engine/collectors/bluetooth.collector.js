@@ -309,10 +309,29 @@ class BluetoothCollector {
     const safeMac = validateMac(mac);
     seLogger.info('[BT Collector] connectDevice', { mac: safeMac });
     try {
-      const output = await runBluetoothctl(['connect', safeMac], 10000);
+      const output = await runBluetoothctl(['connect', safeMac], 12000);
       const success = /Connection successful/i.test(output) || /Connected:\s*yes/i.test(output);
       if (!success && /Failed/i.test(output)) {
-        return { success: false, mac: safeMac, error: 'Connection failed. Make sure the device is powered on, in range, and paired.' };
+        if (/br-connection-profile-unavailable|Protocol not available/i.test(output)) {
+          return {
+            success: false,
+            mac: safeMac,
+            error:
+              'Device is paired, but no connectable profile (e.g. audio) is available on this headless Pi. For phones/PCs, use "Send File" directly without Connect.',
+          };
+        }
+        if (/Page Timeout|Host is down/i.test(output)) {
+          return {
+            success: false,
+            mac: safeMac,
+            error: 'Device is out of range or Bluetooth is turned off on the target device.',
+          };
+        }
+        return {
+          success: false,
+          mac: safeMac,
+          error: 'Connection failed. Make sure the device is powered on, in range, and paired.',
+        };
       }
       return { success: true, mac: safeMac };
     } catch (err) {
