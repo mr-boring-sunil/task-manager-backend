@@ -14,6 +14,11 @@ const PERMISSIONS = {
   PROCESS_PRIORITY: 'process.priority',
   USER_MANAGE: 'user.manage',
   ROLE_MANAGE: 'role.manage',
+  // Bluetooth permissions
+  BLUETOOTH_READ: 'bluetooth.read',
+  BLUETOOTH_CONNECT: 'bluetooth.connect',
+  BLUETOOTH_PAIR: 'bluetooth.pair',
+  BLUETOOTH_ADMIN: 'bluetooth.admin',
 };
 
 // Aliases for compatibility between dot and colon notation
@@ -28,6 +33,11 @@ const PERMISSION_ALIASES = {
   'process:priority': 'process.priority',
   'user:manage': 'user.manage',
   'role:manage': 'role.manage',
+  // Bluetooth colon aliases
+  'bluetooth:read': 'bluetooth.read',
+  'bluetooth:connect': 'bluetooth.connect',
+  'bluetooth:pair': 'bluetooth.pair',
+  'bluetooth:admin': 'bluetooth.admin',
 };
 
 // Role-to-Permissions Mapping strictly conforming to the Section 6 specification
@@ -43,16 +53,23 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.PROCESS_PRIORITY,
     PERMISSIONS.USER_MANAGE,
     PERMISSIONS.ROLE_MANAGE,
+    PERMISSIONS.BLUETOOTH_READ,
+    PERMISSIONS.BLUETOOTH_CONNECT,
+    PERMISSIONS.BLUETOOTH_PAIR,
+    PERMISSIONS.BLUETOOTH_ADMIN,
   ],
   standard: [
     PERMISSIONS.SYSTEM_READ,
     PERMISSIONS.PROCESS_READ,
-    // Standard User CANNOT: process.create, process.terminate, process.pause, process.resume, process.priority, user.manage, role.manage
+    PERMISSIONS.BLUETOOTH_READ,
+    PERMISSIONS.BLUETOOTH_CONNECT,
+    // Standard User CANNOT: process.create, process.terminate, process.pause, process.resume, process.priority, user.manage, role.manage, bluetooth.pair, bluetooth.admin
   ],
   // Legacy / read-only viewer role
   viewer: [
     PERMISSIONS.SYSTEM_READ,
     PERMISSIONS.PROCESS_READ,
+    PERMISSIONS.BLUETOOTH_READ,
   ],
 };
 

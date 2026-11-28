@@ -9,6 +9,7 @@ const userService = require('../services/user.service');
 const authenticationService = require('../services/authentication.service');
 const authorizationService = require('../services/authorization.service');
 const auditService = require('../audit/audit.service');
+const bluetoothService = require('../services/bluetooth.service');
 const { dseLogger } = require('../../../shared/logger/engineLogger');
 
 class DatabaseSecurityEngineInterface {
@@ -173,6 +174,25 @@ class DatabaseSecurityEngineInterface {
    */
   async getAuditLogs(limit) {
     return auditService.getAuditLogs(limit);
+  }
+
+  // ─── Bluetooth ───────────────────────────────────────────────────────────────
+
+  /**
+   * Record a bluetooth device action event.
+   * @param {object} event
+   */
+  async recordBluetoothEvent(event) {
+    dseLogger.debug('[DSE] Interface: recordBluetoothEvent invoked', { action: event.action });
+    return bluetoothService.recordBluetoothEvent(event);
+  }
+
+  /**
+   * Query bluetooth connection history.
+   * @param {object} filters - { userId?, mac?, limit? }
+   */
+  getBluetoothConnections(filters = {}) {
+    return bluetoothService.getBluetoothConnections(filters);
   }
 }
 

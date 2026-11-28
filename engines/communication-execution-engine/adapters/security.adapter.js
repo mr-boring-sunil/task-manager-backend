@@ -55,6 +55,12 @@ class SecurityAdapter {
       return this.dse.recordAuditEvent(event);
     }, requestId);
   }
+
+  async recordBluetoothEvent(event, requestId = null) {
+    return interactionLogger.execute('CEE', 'DSE', 'recordBluetoothEvent', async () => {
+      return this.dse.recordBluetoothEvent(event);
+    }, requestId);
+  }
 }
 
 module.exports = new SecurityAdapter();

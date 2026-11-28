@@ -22,6 +22,7 @@ const authRoutes = require('./engines/communication-execution-engine/routes/auth
 const processRoutes = require('./engines/communication-execution-engine/routes/process.routes');
 const metricsRoutes = require('./engines/communication-execution-engine/routes/metrics.routes');
 const streamRoutes = require('./engines/communication-execution-engine/routes/stream.routes');
+const bluetoothRoutes = require('./engines/communication-execution-engine/routes/bluetooth.routes');
 
 const createApp = () => {
   const app = express();
@@ -94,6 +95,7 @@ const createApp = () => {
   app.use('/api/v1/processes', processRoutes);
   app.use('/api/v1/metrics', metricsRoutes);
   app.use('/api/v1/stream', streamRoutes);
+  app.use('/api/v1/bluetooth', bluetoothRoutes);
 
   // 404 Catch-All Handler
   app.use(notFoundHandler);

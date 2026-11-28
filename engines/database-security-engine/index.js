@@ -54,4 +54,7 @@ module.exports = {
   createUser: (userData) => securityInterface.createUser(userData),
   getUserByUsername: (username) => securityInterface.getUserByUsername(username),
   getAuditLogs: (limit) => securityInterface.getAuditLogs(limit),
+  // Bluetooth
+  recordBluetoothEvent: (event) => securityInterface.recordBluetoothEvent(event),
+  getBluetoothConnections: (filters) => securityInterface.getBluetoothConnections(filters),
 };

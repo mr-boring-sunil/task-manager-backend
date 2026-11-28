@@ -6,6 +6,7 @@
 
 const processManager = require('../managers/process.manager');
 const systemMonitor = require('../monitoring/system.monitor');
+const bluetoothManager = require('../managers/bluetooth.manager');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 
 class SchedulingEngineInterface {
@@ -77,6 +78,62 @@ class SchedulingEngineInterface {
   async getTemperatureMetrics() {
     seLogger.debug('getTemperatureMetrics invoked');
     return systemMonitor.getTemperatureMetrics();
+  }
+
+  // ─── Bluetooth Management ────────────────────────────────────────────────────
+
+  async getBluetoothState() {
+    seLogger.debug('getBluetoothState invoked');
+    return bluetoothManager.getPoweredState();
+  }
+
+  async scanBluetoothDevices(durationSec = 10) {
+    seLogger.info('scanBluetoothDevices invoked', { durationSec });
+    return bluetoothManager.scanDevices(durationSec);
+  }
+
+  async isBluetoothScanActive() {
+    return bluetoothManager.isScanActive();
+  }
+
+  async listBluetoothDevices() {
+    seLogger.debug('listBluetoothDevices invoked');
+    return bluetoothManager.listDevices();
+  }
+
+  async listPairedBluetoothDevices() {
+    seLogger.debug('listPairedBluetoothDevices invoked');
+    return bluetoothManager.listPairedDevices();
+  }
+
+  async getBluetoothDeviceInfo(mac) {
+    seLogger.debug('getBluetoothDeviceInfo invoked', { mac });
+    return bluetoothManager.getDeviceInfo(mac);
+  }
+
+  async connectBluetoothDevice(mac) {
+    seLogger.info('connectBluetoothDevice invoked', { mac });
+    return bluetoothManager.connectDevice(mac);
+  }
+
+  async disconnectBluetoothDevice(mac) {
+    seLogger.info('disconnectBluetoothDevice invoked', { mac });
+    return bluetoothManager.disconnectDevice(mac);
+  }
+
+  async pairBluetoothDevice(mac) {
+    seLogger.info('pairBluetoothDevice invoked', { mac });
+    return bluetoothManager.pairDevice(mac);
+  }
+
+  async unpairBluetoothDevice(mac) {
+    seLogger.info('unpairBluetoothDevice invoked', { mac });
+    return bluetoothManager.unpairDevice(mac);
+  }
+
+  async trustBluetoothDevice(mac) {
+    seLogger.info('trustBluetoothDevice invoked', { mac });
+    return bluetoothManager.trustDevice(mac);
   }
 }
 

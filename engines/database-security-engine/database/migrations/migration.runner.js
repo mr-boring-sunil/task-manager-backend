@@ -64,6 +64,23 @@ class MigrationRunner {
       dseLogger.debug(`Migration ${migration2Name} already applied.`);
     }
 
+    // 4. Apply 003_bluetooth migration if not yet applied
+    const migration3Name = '003_bluetooth';
+    const existing3 = checkStmt.get(migration3Name);
+
+    if (!existing3) {
+      const migration3Path = path.resolve(__dirname, '003_bluetooth.sql');
+      if (fs.existsSync(migration3Path)) {
+        const migration3Sql = fs.readFileSync(migration3Path, 'utf8');
+        dbConn.exec(migration3Sql);
+        const recordStmt3 = dbConn.prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)');
+        recordStmt3.run(migration3Name, new Date().toISOString());
+        dseLogger.info(`Applied migration: ${migration3Name}`);
+      }
+    } else {
+      dseLogger.debug(`Migration ${migration3Name} already applied.`);
+    }
+
     return true;
   }
 }

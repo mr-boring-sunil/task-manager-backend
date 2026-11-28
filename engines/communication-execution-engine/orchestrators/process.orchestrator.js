@@ -220,6 +220,185 @@ class ProcessOrchestrator {
       throw err;
     }
   }
+
+  // ─── Bluetooth Orchestration ─────────────────────────────────────────────────
+
+  /**
+   * Get Bluetooth adapter state (read — no RBAC escalation beyond bluetooth.read)
+   */
+  async getBluetoothState(user = null) {
+    const reqId = generateRequestId('bt_status');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.getBluetoothState(reqId);
+  }
+
+  /**
+   * List all known Bluetooth devices.
+   */
+  async listBluetoothDevices(user = null) {
+    const reqId = generateRequestId('bt_list');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.listBluetoothDevices(reqId);
+  }
+
+  /**
+   * List only paired Bluetooth devices.
+   */
+  async listPairedBluetoothDevices(user = null) {
+    const reqId = generateRequestId('bt_paired');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.listPairedBluetoothDevices(reqId);
+  }
+
+  /**
+   * Trigger a Bluetooth device scan.
+   */
+  async scanBluetoothDevices(durationSec = 10, user = null) {
+    const reqId = generateRequestId('bt_scan');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+
+    try {
+      const result = await this.se.scanBluetoothDevices(durationSec, reqId);
+
+      await this.dse.recordBluetoothEvent({
+        user,
+        action: 'scan',
+        deviceMac: 'N/A',
+        status: 'SUCCESS',
+        ipAddress: null,
+        requestId: reqId,
+        details: { devicesFound: result.devices.length, durationSec },
+      }, reqId).catch(() => {});
+
+      return result;
+    } catch (err) {
+      await this.dse.recordBluetoothEvent({
+        user,
+        action: 'scan',
+        deviceMac: 'N/A',
+        status: 'FAILURE',
+        requestId: reqId,
+        details: { error: err.message },
+      }, reqId).catch(() => {});
+      throw err;
+    }
+  }
+
+  /**
+   * Get detailed info for a single Bluetooth device.
+   */
+  async getBluetoothDeviceInfo(mac, user = null) {
+    const reqId = generateRequestId('bt_info');
+    await this.dse.authorizeAction(user, 'bluetooth:read', { mac }, reqId);
+    return this.se.getBluetoothDeviceInfo(mac, reqId);
+  }
+
+  /**
+   * Connect to a Bluetooth device.
+   */
+  async connectBluetoothDevice(mac, user = null, req = null) {
+    const reqId = generateRequestId('bt_connect');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { mac }, reqId);
+
+    const result = await this.se.connectBluetoothDevice(mac, reqId);
+
+    await this.dse.recordBluetoothEvent({
+      user,
+      action: 'connect',
+      deviceMac: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ipAddress: req?.ip || null,
+      requestId: reqId,
+      details: result.error ? { error: result.error } : null,
+    }).catch(() => {});
+
+    return result;
+  }
+
+  /**
+   * Disconnect from a Bluetooth device.
+   */
+  async disconnectBluetoothDevice(mac, user = null, req = null) {
+    const reqId = generateRequestId('bt_disconnect');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { mac }, reqId);
+
+    const result = await this.se.disconnectBluetoothDevice(mac, reqId);
+
+    await this.dse.recordBluetoothEvent({
+      user,
+      action: 'disconnect',
+      deviceMac: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ipAddress: req?.ip || null,
+      requestId: reqId,
+    }).catch(() => {});
+
+    return result;
+  }
+
+  /**
+   * Pair a Bluetooth device.
+   */
+  async pairBluetoothDevice(mac, user = null, req = null) {
+    const reqId = generateRequestId('bt_pair');
+    await this.dse.authorizeAction(user, 'bluetooth:pair', { mac }, reqId);
+
+    const result = await this.se.pairBluetoothDevice(mac, reqId);
+
+    await this.dse.recordBluetoothEvent({
+      user,
+      action: 'pair',
+      deviceMac: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ipAddress: req?.ip || null,
+      requestId: reqId,
+      details: result.error ? { error: result.error } : null,
+    }).catch(() => {});
+
+    return result;
+  }
+
+  /**
+   * Unpair (remove) a Bluetooth device.
+   */
+  async unpairBluetoothDevice(mac, user = null, req = null) {
+    const reqId = generateRequestId('bt_unpair');
+    await this.dse.authorizeAction(user, 'bluetooth:pair', { mac }, reqId);
+
+    const result = await this.se.unpairBluetoothDevice(mac, reqId);
+
+    await this.dse.recordBluetoothEvent({
+      user,
+      action: 'unpair',
+      deviceMac: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ipAddress: req?.ip || null,
+      requestId: reqId,
+    }).catch(() => {});
+
+    return result;
+  }
+
+  /**
+   * Trust a Bluetooth device.
+   */
+  async trustBluetoothDevice(mac, user = null, req = null) {
+    const reqId = generateRequestId('bt_trust');
+    await this.dse.authorizeAction(user, 'bluetooth:pair', { mac }, reqId);
+
+    const result = await this.se.trustBluetoothDevice(mac, reqId);
+
+    await this.dse.recordBluetoothEvent({
+      user,
+      action: 'trust',
+      deviceMac: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ipAddress: req?.ip || null,
+      requestId: reqId,
+    }).catch(() => {});
+
+    return result;
+  }
 }
 
 module.exports = new ProcessOrchestrator();

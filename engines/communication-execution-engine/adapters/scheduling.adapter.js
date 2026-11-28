@@ -99,6 +99,68 @@ class SchedulingAdapter {
       return this.se.getTemperatureMetrics();
     }, requestId);
   }
+
+  // ─── Bluetooth pass-throughs ─────────────────────────────────────────────────
+
+  async getBluetoothState(requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getBluetoothState', async () => {
+      return this.se.getBluetoothState();
+    }, requestId);
+  }
+
+  async scanBluetoothDevices(durationSec, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'scanBluetoothDevices', async () => {
+      return this.se.scanBluetoothDevices(durationSec);
+    }, requestId);
+  }
+
+  async listBluetoothDevices(requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'listBluetoothDevices', async () => {
+      return this.se.listBluetoothDevices();
+    }, requestId);
+  }
+
+  async listPairedBluetoothDevices(requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'listPairedBluetoothDevices', async () => {
+      return this.se.listPairedBluetoothDevices();
+    }, requestId);
+  }
+
+  async getBluetoothDeviceInfo(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getBluetoothDeviceInfo', async () => {
+      return this.se.getBluetoothDeviceInfo(mac);
+    }, requestId);
+  }
+
+  async connectBluetoothDevice(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'connectBluetoothDevice', async () => {
+      return this.se.connectBluetoothDevice(mac);
+    }, requestId);
+  }
+
+  async disconnectBluetoothDevice(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'disconnectBluetoothDevice', async () => {
+      return this.se.disconnectBluetoothDevice(mac);
+    }, requestId);
+  }
+
+  async pairBluetoothDevice(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'pairBluetoothDevice', async () => {
+      return this.se.pairBluetoothDevice(mac);
+    }, requestId);
+  }
+
+  async unpairBluetoothDevice(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'unpairBluetoothDevice', async () => {
+      return this.se.unpairBluetoothDevice(mac);
+    }, requestId);
+  }
+
+  async trustBluetoothDevice(mac, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'trustBluetoothDevice', async () => {
+      return this.se.trustBluetoothDevice(mac);
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();

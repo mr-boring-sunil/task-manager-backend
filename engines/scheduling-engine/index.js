@@ -30,4 +30,16 @@ module.exports = {
   getDiskMetrics: () => schedulingInterface.getDiskMetrics(),
   getNetworkMetrics: () => schedulingInterface.getNetworkMetrics(),
   getTemperatureMetrics: () => schedulingInterface.getTemperatureMetrics(),
+  // Bluetooth
+  getBluetoothState: () => schedulingInterface.getBluetoothState(),
+  scanBluetoothDevices: (durationSec) => schedulingInterface.scanBluetoothDevices(durationSec),
+  isBluetoothScanActive: () => schedulingInterface.isBluetoothScanActive(),
+  listBluetoothDevices: () => schedulingInterface.listBluetoothDevices(),
+  listPairedBluetoothDevices: () => schedulingInterface.listPairedBluetoothDevices(),
+  getBluetoothDeviceInfo: (mac) => schedulingInterface.getBluetoothDeviceInfo(mac),
+  connectBluetoothDevice: (mac) => schedulingInterface.connectBluetoothDevice(mac),
+  disconnectBluetoothDevice: (mac) => schedulingInterface.disconnectBluetoothDevice(mac),
+  pairBluetoothDevice: (mac) => schedulingInterface.pairBluetoothDevice(mac),
+  unpairBluetoothDevice: (mac) => schedulingInterface.unpairBluetoothDevice(mac),
+  trustBluetoothDevice: (mac) => schedulingInterface.trustBluetoothDevice(mac),
 };
