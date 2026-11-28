@@ -16,7 +16,8 @@
  *   POST /devices/:mac/trust      → bluetooth.pair    + CSRF
  */
 
-const router = require('express').Router();
+const express = require('express');
+const router = express.Router();
 const { authenticate, authorize, verifyCsrf } = require('../middleware/auth.middleware');
 const ctrl = require('../controllers/bluetooth.controller');
 
@@ -38,5 +39,16 @@ router.post('/devices/:mac/disconnect', authorize('bluetooth.connect'), verifyCs
 router.post('/devices/:mac/pair',    authorize('bluetooth.pair'), verifyCsrf, ctrl.pairDevice);
 router.delete('/devices/:mac/pair',  authorize('bluetooth.pair'), verifyCsrf, ctrl.unpairDevice);
 router.post('/devices/:mac/trust',   authorize('bluetooth.pair'), verifyCsrf, ctrl.trustDevice);
+
+// ─── Discoverable & File Transfer (bluetooth.connect / bluetooth.read) ────────
+router.post('/discoverable', authorize('bluetooth.connect'), verifyCsrf, ctrl.setDiscoverable);
+router.post(
+  '/devices/:mac/send-file',
+  authorize('bluetooth.connect'),
+  verifyCsrf,
+  express.raw({ type: 'application/octet-stream', limit: '25mb' }),
+  ctrl.sendFile
+);
+router.get('/transfers/inbox', authorize('bluetooth.read'), ctrl.getReceivedFiles);
 
 module.exports = router;

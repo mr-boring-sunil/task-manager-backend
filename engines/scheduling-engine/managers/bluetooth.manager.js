@@ -121,6 +121,30 @@ class BluetoothManager {
   async trustDevice(mac) {
     return bluetoothCollector.trustDevice(mac);
   }
+
+  /**
+   * Toggle adapter discoverable mode.
+   * @param {boolean} enabled
+   */
+  async setDiscoverable(enabled) {
+    return bluetoothCollector.setDiscoverable(enabled);
+  }
+
+  /**
+   * Send a file to a Bluetooth device via OBEX.
+   * @param {string} mac
+   * @param {string} filePath
+   */
+  async sendFile(mac, filePath) {
+    return bluetoothCollector.sendFile(mac, filePath);
+  }
+
+  /**
+   * List files received on the Raspberry Pi.
+   */
+  getReceivedFiles() {
+    return bluetoothCollector.getReceivedFiles();
+  }
 }
 
 module.exports = new BluetoothManager();

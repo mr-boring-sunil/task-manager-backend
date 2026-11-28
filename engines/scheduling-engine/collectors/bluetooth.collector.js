@@ -1,25 +1,26 @@
 /**
  * Bluetooth Collector (SE)
- * Wraps BlueZ bluetoothctl CLI for Bluetooth adapter and device operations.
+ * Wraps BlueZ bluetoothctl & obexctl CLIs for Bluetooth adapter, device, pairing, and OBEX file transfer operations.
  * Raspberry Pi Task Manager — Scheduling Engine
  *
  * Security model:
  *  - MAC addresses are strictly validated before any spawn call.
  *  - Commands are always passed as array arguments to child_process.spawn (never shell-interpolated).
  *  - Shell option is always false.
- *  - 5-second default timeout on all single-command operations.
- *  - 30-second max on scan (bounded by caller).
  */
 
 const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 
 const MAC_REGEX = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_SCAN_DURATION_SEC = 10;
 
 /**
  * Validate a Bluetooth MAC address string.
- * Throws if invalid — prevents any shell-level injection.
  */
 function validateMac(mac) {
   if (!mac || !MAC_REGEX.test(mac)) {
@@ -31,25 +32,19 @@ function validateMac(mac) {
 }
 
 /**
- * Run a bluetoothctl command and capture its stdout.
- * @param {string[]} args - Array of arguments passed to bluetoothctl.
- * @param {number} timeoutMs
- * @returns {Promise<string>} stdout text
+ * Run a single bluetoothctl command and capture its stdout.
  */
 function runBluetoothctl(args, timeoutMs = DEFAULT_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
-    // Check platform — graceful degradation on non-Linux
     if (process.platform !== 'linux') {
       return reject(Object.assign(new Error('Bluetooth adapter not available on this host OS'), { code: 'BT_NOT_AVAILABLE' }));
     }
 
     let stdout = '';
-    let stderr = '';
     let timedOut = false;
 
     const child = spawn('bluetoothctl', args, {
-      shell: false,         // Never use shell: true
-      timeout: 0,           // We handle timeout manually
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -60,67 +55,12 @@ function runBluetoothctl(args, timeoutMs = DEFAULT_TIMEOUT_MS) {
     }, timeoutMs);
 
     child.stdout.on('data', (data) => { stdout += data.toString(); });
-    child.stderr.on('data', (data) => { stderr += data.toString(); });
-
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (timedOut) return;
-      resolve(stdout);
-    });
-
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      if (err.code === 'ENOENT') {
-        reject(Object.assign(new Error('bluetoothctl not found. Install bluez: sudo apt install bluez'), { code: 'BT_NOT_AVAILABLE' }));
-      } else {
-        reject(Object.assign(err, { code: 'BT_SPAWN_ERROR' }));
-      }
-    });
-  });
-}
-
-/**
- * Run a bluetoothctl interactive session that sends input and waits for output.
- * Used for operations like scan that require interactive control.
- * @param {string[]} commands - Lines to send to bluetoothctl stdin
- * @param {number} timeoutMs
- * @returns {Promise<string>}
- */
-function runBluetoothctlInteractive(commands, timeoutMs = DEFAULT_TIMEOUT_MS) {
-  return new Promise((resolve, reject) => {
-    if (process.platform !== 'linux') {
-      return reject(Object.assign(new Error('Bluetooth adapter not available on this host OS'), { code: 'BT_NOT_AVAILABLE' }));
-    }
-
-    let stdout = '';
-    let timedOut = false;
-
-    const child = spawn('bluetoothctl', [], {
-      shell: false,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      // Send exit before killing to get final device list
-      try { child.stdin.write('devices\nexit\n'); } catch (_) {}
-      setTimeout(() => {
-        child.kill('SIGTERM');
-        resolve(stdout); // Resolve with what we have
-      }, 500);
-    }, timeoutMs);
-
-    child.stdout.on('data', (data) => { stdout += data.toString(); });
     child.stderr.on('data', () => {});
-
-    // Send all commands
-    commands.forEach((cmd) => {
-      try { child.stdin.write(cmd + '\n'); } catch (_) {}
-    });
 
     child.on('close', () => {
       clearTimeout(timer);
-      if (!timedOut) resolve(stdout);
+      if (timedOut) return;
+      resolve(stdout);
     });
 
     child.on('error', (err) => {
@@ -159,32 +99,38 @@ function parseAdapterShow(output) {
  * Lines like: "Device AA:BB:CC:DD:EE:FF DeviceName"
  */
 function parseDeviceList(output) {
-  const devices = [];
+  const map = new Map();
   const lines = output.split('\n');
   for (const line of lines) {
-    const match = line.match(/Device\s+([0-9A-F:]{17})\s+(.*)/i);
+    // Strip ANSI escape sequences if any
+    const clean = line.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+    const match = clean.match(/Device\s+([0-9A-F:]{17})\s+(.*)/i);
     if (match) {
-      devices.push({
-        mac:       match[1].toUpperCase(),
-        name:      match[2].trim() || 'Unknown Device',
-        connected: false,
-        paired:    false,
-        trusted:   false,
-      });
+      const mac = match[1].toUpperCase();
+      const name = match[2].trim() || 'Unknown Device';
+      if (!map.has(mac) || (name !== 'Unknown Device' && map.get(mac).name === 'Unknown Device')) {
+        map.set(mac, {
+          mac,
+          name,
+          connected: false,
+          paired:    false,
+          trusted:   false,
+        });
+      }
     }
   }
-  return devices;
+  return Array.from(map.values());
 }
 
 /**
  * Parse `bluetoothctl info <MAC>` output into a device detail object.
  */
 function parseDeviceInfo(mac, output) {
-  const nameMatch      = output.match(/Name:\s*(.+)/i);
-  const aliasMatch     = output.match(/Alias:\s*(.+)/i);
-  const classMatch     = output.match(/Class:\s*(.+)/i);
-  const iconMatch      = output.match(/Icon:\s*(.+)/i);
-  const rssiMatch      = output.match(/RSSI:\s*(-?\d+)/i);
+  const nameMatch  = output.match(/Name:\s*(.+)/i);
+  const aliasMatch = output.match(/Alias:\s*(.+)/i);
+  const classMatch = output.match(/Class:\s*(.+)/i);
+  const iconMatch  = output.match(/Icon:\s*(.+)/i);
+  const rssiMatch  = output.match(/RSSI:\s*(-?\d+)/i);
 
   return {
     mac:       mac.toUpperCase(),
@@ -205,62 +151,131 @@ class BluetoothCollector {
    */
   async getPoweredState() {
     seLogger.debug('[BT Collector] getPoweredState');
-    try {
-      const output = await runBluetoothctl(['show']);
-      return parseAdapterShow(output);
-    } catch (err) {
-      seLogger.warn('[BT Collector] getPoweredState failed', { error: err.message });
-      throw err;
-    }
+    const output = await runBluetoothctl(['show']);
+    return parseAdapterShow(output);
   }
 
   /**
-   * Scan for nearby Bluetooth devices for the given duration.
-   * @param {number} durationSec - Scan duration 5–30 seconds
+   * Toggle adapter discoverable mode so other devices (phones/PCs) can find the Pi.
+   * @param {boolean} enabled
    */
-  async scanDevices(durationSec = 10) {
-    const bounded = Math.max(5, Math.min(30, durationSec));
+  async setDiscoverable(enabled) {
+    seLogger.info(`[BT Collector] setDiscoverable(${enabled})`);
+    await runBluetoothctl(['discoverable', enabled ? 'on' : 'off']);
+    if (enabled) {
+      await runBluetoothctl(['pairable', 'on']).catch(() => {});
+    }
+    return this.getPoweredState();
+  }
+
+  /**
+   * Enrich a list of basic { mac, name } devices with `bluetoothctl info <mac>`.
+   */
+  async _enrichDevices(devices) {
+    const enriched = await Promise.all(
+      devices.map(async (d) => {
+        try {
+          const infoOut = await runBluetoothctl(['info', d.mac], 3000);
+          if (infoOut && infoOut.includes('Device')) {
+            return parseDeviceInfo(d.mac, infoOut);
+          }
+        } catch (_) {}
+        return d;
+      })
+    );
+    return enriched;
+  }
+
+  /**
+   * Scan for nearby Bluetooth devices using standard OS scan duration.
+   * Waits for the scan window, then lists & enriches discovered devices.
+   */
+  async scanDevices(durationSec = DEFAULT_SCAN_DURATION_SEC) {
+    if (process.platform !== 'linux') {
+      throw Object.assign(new Error('Bluetooth adapter not available on this host OS'), { code: 'BT_NOT_AVAILABLE' });
+    }
+
+    const bounded = Math.max(5, Math.min(20, durationSec));
     seLogger.info(`[BT Collector] scanDevices for ${bounded}s`);
 
-    // Interactive session: start scan, wait, stop scan, list
-    const output = await runBluetoothctlInteractive(
-      ['scan on', 'devices', 'scan off', 'exit'],
-      (bounded * 1000) + 1500   // extra 1.5s for cleanup
-    );
+    const rawOutput = await new Promise((resolve, reject) => {
+      let stdout = '';
+      const child = spawn('bluetoothctl', [], {
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
 
-    const devices = parseDeviceList(output);
+      child.stdout.on('data', (data) => { stdout += data.toString(); });
+      child.stderr.on('data', () => {});
+
+      child.on('error', (err) => {
+        if (err.code === 'ENOENT') {
+          reject(Object.assign(new Error('bluetoothctl not found. Install bluez: sudo apt install bluez'), { code: 'BT_NOT_AVAILABLE' }));
+        } else {
+          reject(Object.assign(err, { code: 'BT_SPAWN_ERROR' }));
+        }
+      });
+
+      // Start discovery and wait for the scan window before stopping
+      try {
+        child.stdin.write('power on\n');
+        child.stdin.write('scan on\n');
+      } catch (_) {}
+
+      const stopTimer = setTimeout(() => {
+        try {
+          child.stdin.write('scan off\n');
+          child.stdin.write('devices\n');
+          child.stdin.write('exit\n');
+        } catch (_) {}
+
+        setTimeout(() => {
+          try { child.kill('SIGTERM'); } catch (_) {}
+          resolve(stdout);
+        }, 800);
+      }, bounded * 1000);
+
+      child.on('close', () => {
+        clearTimeout(stopTimer);
+        resolve(stdout);
+      });
+    });
+
+    const parsed = parseDeviceList(rawOutput);
+    const devices = await this._enrichDevices(parsed);
     seLogger.info(`[BT Collector] scan found ${devices.length} devices`);
     return { devices, scanDurationSec: bounded };
   }
 
   /**
-   * List all known (paired + previously seen) devices.
+   * List all known (paired + previously seen) devices with full info.
    */
   async listDevices() {
     seLogger.debug('[BT Collector] listDevices');
     const output = await runBluetoothctl(['devices']);
-    return parseDeviceList(output);
+    const parsed = parseDeviceList(output);
+    return this._enrichDevices(parsed);
   }
 
   /**
-   * List only paired devices.
+   * List only paired devices with full info.
    */
   async listPairedDevices() {
     seLogger.debug('[BT Collector] listPairedDevices');
     const output = await runBluetoothctl(['paired-devices']);
-    const devices = parseDeviceList(output);
-    return devices.map((d) => ({ ...d, paired: true }));
+    const parsed = parseDeviceList(output);
+    const enriched = await this._enrichDevices(parsed);
+    return enriched.map((d) => ({ ...d, paired: true }));
   }
 
   /**
    * Get detailed info for a single device.
-   * @param {string} mac
    */
   async getDeviceInfo(mac) {
     const safeMac = validateMac(mac);
     seLogger.debug('[BT Collector] getDeviceInfo', { mac: safeMac });
     const output = await runBluetoothctl(['info', safeMac]);
-    if (!output || output.includes('Device') === false) {
+    if (!output || !output.includes('Device')) {
       const err = new Error(`Bluetooth device ${safeMac} not found`);
       err.code = 'BT_DEVICE_NOT_FOUND';
       throw err;
@@ -270,16 +285,15 @@ class BluetoothCollector {
 
   /**
    * Connect to a paired device by MAC.
-   * @param {string} mac
    */
   async connectDevice(mac) {
     const safeMac = validateMac(mac);
     seLogger.info('[BT Collector] connectDevice', { mac: safeMac });
     try {
-      const output = await runBluetoothctl(['connect', safeMac], 8000);
-      const success = /Connection successful/i.test(output) || /Connected: yes/i.test(output);
+      const output = await runBluetoothctl(['connect', safeMac], 10000);
+      const success = /Connection successful/i.test(output) || /Connected:\s*yes/i.test(output);
       if (!success && /Failed/i.test(output)) {
-        return { success: false, mac: safeMac, error: 'Connection failed. Device may be out of range or not paired.' };
+        return { success: false, mac: safeMac, error: 'Connection failed. Make sure the device is powered on, in range, and paired.' };
       }
       return { success: true, mac: safeMac };
     } catch (err) {
@@ -289,14 +303,12 @@ class BluetoothCollector {
 
   /**
    * Disconnect a connected device by MAC.
-   * @param {string} mac
    */
   async disconnectDevice(mac) {
     const safeMac = validateMac(mac);
     seLogger.info('[BT Collector] disconnectDevice', { mac: safeMac });
     try {
-      const output = await runBluetoothctl(['disconnect', safeMac], 8000);
-      const success = /Successful disconnected/i.test(output) || /was not connected/i.test(output);
+      await runBluetoothctl(['disconnect', safeMac], 8000);
       return { success: true, mac: safeMac };
     } catch (err) {
       return { success: false, mac: safeMac, error: err.message };
@@ -304,34 +316,81 @@ class BluetoothCollector {
   }
 
   /**
-   * Pair with a nearby device by MAC.
-   * @param {string} mac
+   * Pair with a nearby device by MAC using an interactive bluetoothctl agent
+   * so SSP passkey confirmation prompts are handled automatically.
    */
   async pairDevice(mac) {
     const safeMac = validateMac(mac);
-    seLogger.info('[BT Collector] pairDevice', { mac: safeMac });
-    try {
-      const output = await runBluetoothctl(['pair', safeMac], 15000);
-      const success = /Pairing successful/i.test(output) || /Already Paired/i.test(output);
-      if (!success && /Failed/i.test(output)) {
-        return { success: false, mac: safeMac, error: 'Pairing failed. Device may need to be in pairing mode.' };
-      }
-      return { success: true, mac: safeMac };
-    } catch (err) {
-      return { success: false, mac: safeMac, error: err.message };
+    if (process.platform !== 'linux') {
+      return { success: false, mac: safeMac, error: 'Bluetooth adapter not available on this host OS' };
     }
+
+    seLogger.info('[BT Collector] pairDevice (with agent)', { mac: safeMac });
+
+    return new Promise((resolve) => {
+      let stdout = '';
+      let settled = false;
+
+      const child = spawn('bluetoothctl', [], {
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { child.stdin.write('exit\n'); } catch (_) {}
+        setTimeout(() => { try { child.kill('SIGTERM'); } catch (_) {} }, 200);
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        finish({ success: false, mac: safeMac, error: 'Pairing timed out. Ensure the target device is in pairing mode.' });
+      }, 20000);
+
+      child.stdout.on('data', (chunk) => {
+        const text = chunk.toString();
+        stdout += text;
+
+        // Auto-confirm SSP passkey confirmation prompts
+        if (/Confirm passkey.*\(yes\/no\)/i.test(text) || /Authorize service.*\(yes\/no\)/i.test(text)) {
+          try { child.stdin.write('yes\n'); } catch (_) {}
+        }
+
+        if (/Pairing successful/i.test(stdout) || /Already Paired/i.test(stdout)) {
+          try { child.stdin.write(`trust ${safeMac}\n`); } catch (_) {}
+          setTimeout(() => finish({ success: true, mac: safeMac }), 400);
+        } else if (/Failed to pair/i.test(stdout) || /Authentication Failed/i.test(stdout) || /AuthenticationCanceled/i.test(stdout)) {
+          finish({ success: false, mac: safeMac, error: 'Pairing failed or was rejected by the remote device.' });
+        }
+      });
+
+      child.stderr.on('data', () => {});
+
+      child.on('error', (err) => {
+        finish({ success: false, mac: safeMac, error: err.message });
+      });
+
+      // Register agent and initiate pairing
+      try {
+        child.stdin.write('agent NoInputNoOutput\n');
+        child.stdin.write('default-agent\n');
+        child.stdin.write(`pair ${safeMac}\n`);
+      } catch (err) {
+        finish({ success: false, mac: safeMac, error: err.message });
+      }
+    });
   }
 
   /**
    * Remove (unpair) a device by MAC.
-   * @param {string} mac
    */
   async unpairDevice(mac) {
     const safeMac = validateMac(mac);
     seLogger.info('[BT Collector] unpairDevice', { mac: safeMac });
     try {
-      const output = await runBluetoothctl(['remove', safeMac]);
-      const success = /Device has been removed/i.test(output) || !output.includes('not available');
+      await runBluetoothctl(['remove', safeMac]);
       return { success: true, mac: safeMac };
     } catch (err) {
       return { success: false, mac: safeMac, error: err.message };
@@ -339,19 +398,151 @@ class BluetoothCollector {
   }
 
   /**
-   * Trust a paired device by MAC (auto-connect on discovery).
-   * @param {string} mac
+   * Trust a paired device by MAC.
    */
   async trustDevice(mac) {
     const safeMac = validateMac(mac);
     seLogger.info('[BT Collector] trustDevice', { mac: safeMac });
     try {
-      const output = await runBluetoothctl(['trust', safeMac]);
-      const success = /Changing .* trust succeeded/i.test(output) || /trust/i.test(output);
+      await runBluetoothctl(['trust', safeMac]);
       return { success: true, mac: safeMac };
     } catch (err) {
       return { success: false, mac: safeMac, error: err.message };
     }
+  }
+
+  /**
+   * Send a file to a Bluetooth device via OBEX Object Push (obexctl).
+   * Requires `bluez-obexd` / `obexctl` on Linux.
+   * @param {string} mac
+   * @param {string} filePath - Absolute path to file on the Pi
+   */
+  async sendFile(mac, filePath) {
+    const safeMac = validateMac(mac);
+    if (process.platform !== 'linux') {
+      return { success: false, mac: safeMac, error: 'Bluetooth OBEX transfer is only supported on Linux hosts' };
+    }
+
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { success: false, mac: safeMac, error: 'File not found on Raspberry Pi' };
+    }
+
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      return { success: false, mac: safeMac, error: 'Target path is not a regular file' };
+    }
+
+    seLogger.info('[BT Collector] sendFile via obexctl', { mac: safeMac, filePath, size: stat.size });
+
+    // Ensure DBUS_SESSION_BUS_ADDRESS is available for obexctl
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+    const defaultBus = `unix:path=/run/user/${uid}/bus`;
+    const env = {
+      ...process.env,
+      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || defaultBus,
+    };
+
+    return new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      let sentCommand = false;
+
+      const child = spawn('obexctl', [], {
+        shell: false,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { child.stdin.write('disconnect\nquit\n'); } catch (_) {}
+        setTimeout(() => { try { child.kill('SIGTERM'); } catch (_) {} }, 300);
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        finish({
+          success: false,
+          mac: safeMac,
+          error: 'File transfer timed out. Ensure the target device accepted the incoming Bluetooth file prompt.',
+        });
+      }, 60000);
+
+      child.stdout.on('data', (chunk) => {
+        const text = chunk.toString().replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+        stdout += text;
+
+        if (!sentCommand && /Connection successful/i.test(stdout)) {
+          sentCommand = true;
+          try {
+            child.stdin.write(`send "${filePath.replace(/"/g, '\\"')}"\n`);
+          } catch (_) {}
+        }
+
+        if (/Status:\s*complete/i.test(stdout)) {
+          finish({
+            success: true,
+            mac: safeMac,
+            fileName: path.basename(filePath),
+            bytesTransferred: stat.size,
+          });
+        } else if (/Status:\s*error/i.test(stdout) || /Failed to connect/i.test(stdout) || /org\.bluez\.obex\.Error/i.test(stdout)) {
+          finish({
+            success: false,
+            mac: safeMac,
+            error: 'OBEX transfer failed or was rejected by the receiving device.',
+          });
+        }
+      });
+
+      child.stderr.on('data', (d) => { stderr += d.toString(); });
+
+      child.on('error', (err) => {
+        if (err.code === 'ENOENT') {
+          finish({ success: false, mac: safeMac, error: 'obexctl not found. Install bluez-obexd on Raspberry Pi.' });
+        } else {
+          finish({ success: false, mac: safeMac, error: err.message });
+        }
+      });
+
+      try {
+        child.stdin.write(`connect ${safeMac}\n`);
+      } catch (err) {
+        finish({ success: false, mac: safeMac, error: err.message });
+      }
+    });
+  }
+
+  /**
+   * List files received into the Pi's Bluetooth inbox / Downloads folder.
+   */
+  getReceivedFiles() {
+    const dirs = [
+      path.join(os.homedir(), 'Downloads'),
+      path.join(os.homedir(), 'bluetooth-inbox'),
+    ];
+    const files = [];
+    for (const dir of dirs) {
+      try {
+        if (!fs.existsSync(dir)) continue;
+        for (const name of fs.readdirSync(dir)) {
+          const full = path.join(dir, name);
+          const stat = fs.statSync(full);
+          if (stat.isFile()) {
+            files.push({
+              name,
+              path: full,
+              size: stat.size,
+              modifiedAt: stat.mtime.toISOString(),
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 20);
   }
 }
 

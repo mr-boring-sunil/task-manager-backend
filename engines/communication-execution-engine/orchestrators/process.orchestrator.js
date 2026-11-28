@@ -399,6 +399,55 @@ class ProcessOrchestrator {
 
     return result;
   }
+
+  /**
+   * Toggle adapter discoverable mode.
+   */
+  async setBluetoothDiscoverable(enabled, user = null, req = null) {
+    const reqId = generateRequestId('bt_disc');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { discoverable: enabled }, reqId);
+    const result = await this.se.setBluetoothDiscoverable(enabled, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'bluetooth:discoverable',
+      resource_type: 'bluetooth_adapter',
+      resource_id: result.address || 'adapter',
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { discoverable: enabled },
+    }, reqId).catch(() => {});
+    return result;
+  }
+
+  /**
+   * Send a file to a Bluetooth device via OBEX.
+   */
+  async sendBluetoothFile(mac, filePath, user = null, req = null) {
+    const reqId = generateRequestId('bt_send');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { mac, filePath }, reqId);
+    const result = await this.se.sendBluetoothFile(mac, filePath, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'bluetooth:send_file',
+      resource_type: 'bluetooth_device',
+      resource_id: mac,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { mac, fileName: result.fileName || filePath, error: result.error },
+    }, reqId).catch(() => {});
+    return result;
+  }
+
+  /**
+   * List received Bluetooth files on the Raspberry Pi.
+   */
+  async getBluetoothReceivedFiles(user = null) {
+    const reqId = generateRequestId('bt_inbox');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.getBluetoothReceivedFiles(reqId);
+  }
 }
 
 module.exports = new ProcessOrchestrator();

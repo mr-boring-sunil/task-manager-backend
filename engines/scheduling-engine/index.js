@@ -42,4 +42,7 @@ module.exports = {
   pairBluetoothDevice: (mac) => schedulingInterface.pairBluetoothDevice(mac),
   unpairBluetoothDevice: (mac) => schedulingInterface.unpairBluetoothDevice(mac),
   trustBluetoothDevice: (mac) => schedulingInterface.trustBluetoothDevice(mac),
+  setBluetoothDiscoverable: (enabled) => schedulingInterface.setBluetoothDiscoverable(enabled),
+  sendBluetoothFile: (mac, filePath) => schedulingInterface.sendBluetoothFile(mac, filePath),
+  getBluetoothReceivedFiles: () => schedulingInterface.getBluetoothReceivedFiles(),
 };

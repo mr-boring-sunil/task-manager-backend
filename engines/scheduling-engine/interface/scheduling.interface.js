@@ -135,6 +135,21 @@ class SchedulingEngineInterface {
     seLogger.info('trustBluetoothDevice invoked', { mac });
     return bluetoothManager.trustDevice(mac);
   }
+
+  async setBluetoothDiscoverable(enabled) {
+    seLogger.info('setBluetoothDiscoverable invoked', { enabled });
+    return bluetoothManager.setDiscoverable(enabled);
+  }
+
+  async sendBluetoothFile(mac, filePath) {
+    seLogger.info('sendBluetoothFile invoked', { mac, filePath });
+    return bluetoothManager.sendFile(mac, filePath);
+  }
+
+  async getBluetoothReceivedFiles() {
+    seLogger.debug('getBluetoothReceivedFiles invoked');
+    return bluetoothManager.getReceivedFiles();
+  }
 }
 
 module.exports = new SchedulingEngineInterface();

@@ -161,6 +161,24 @@ class SchedulingAdapter {
       return this.se.trustBluetoothDevice(mac);
     }, requestId);
   }
+
+  async setBluetoothDiscoverable(enabled, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'setBluetoothDiscoverable', async () => {
+      return this.se.setBluetoothDiscoverable(enabled);
+    }, requestId);
+  }
+
+  async sendBluetoothFile(mac, filePath, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'sendBluetoothFile', async () => {
+      return this.se.sendBluetoothFile(mac, filePath);
+    }, requestId);
+  }
+
+  async getBluetoothReceivedFiles(requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getBluetoothReceivedFiles', async () => {
+      return this.se.getBluetoothReceivedFiles();
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();
