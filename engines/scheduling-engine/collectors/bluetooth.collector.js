@@ -274,10 +274,14 @@ class BluetoothCollector {
 
   /**
    * List only paired devices with full info.
+   * Uses `bluetoothctl devices Paired` (BlueZ 5.65+), falling back to `paired-devices` for older BlueZ.
    */
   async listPairedDevices() {
     seLogger.debug('[BT Collector] listPairedDevices');
-    const output = await runBluetoothctl(['paired-devices']);
+    let output = await runBluetoothctl(['devices', 'Paired']);
+    if (/Invalid command/i.test(output)) {
+      output = await runBluetoothctl(['paired-devices']);
+    }
     const parsed = parseDeviceList(output);
     const enriched = await this._enrichDevices(parsed);
     return enriched.map((d) => ({ ...d, paired: true }));
