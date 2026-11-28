@@ -17,7 +17,7 @@ const { seLogger } = require('../../../shared/logger/engineLogger');
 
 const MAC_REGEX = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const DEFAULT_TIMEOUT_MS = 5000;
-const DEFAULT_SCAN_DURATION_SEC = 10;
+const DEFAULT_SCAN_DURATION_SEC = 8;
 
 /**
  * Validate a Bluetooth MAC address string.
@@ -374,7 +374,9 @@ class BluetoothCollector {
 
       // Register agent and initiate pairing
       try {
-        child.stdin.write('agent NoInputNoOutput\n');
+        child.stdin.write('power on\n');
+        child.stdin.write('pairable on\n');
+        child.stdin.write('agent DisplayYesNo\n');
         child.stdin.write('default-agent\n');
         child.stdin.write(`pair ${safeMac}\n`);
       } catch (err) {

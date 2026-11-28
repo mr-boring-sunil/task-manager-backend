@@ -29,10 +29,14 @@ class BluetoothService {
     const id = randomUUID();
 
     try {
+      // PAM-authenticated users may have synthetic IDs not present in SQLite users table
+      const validUserId =
+        user?.id && !String(user.id).startsWith('pam_') ? user.id : null;
+
       // 1. Write to bluetooth_connections table
       bluetoothRepository.record({
         id,
-        userId: user?.id || null,
+        userId: validUserId,
         username: user?.username || 'unknown',
         deviceMac: deviceMac || 'unknown',
         deviceName: deviceName || null,

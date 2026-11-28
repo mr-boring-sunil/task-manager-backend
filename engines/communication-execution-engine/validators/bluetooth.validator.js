@@ -31,7 +31,7 @@ const macParam = {
 
 const scanBody = {
   validate(body = {}) {
-    const rawDuration = body && body.duration !== undefined ? body.duration : 10;
+    const rawDuration = body && body.duration !== undefined ? body.duration : 8;
     const duration = Number(rawDuration);
 
     if (!Number.isInteger(duration)) {
