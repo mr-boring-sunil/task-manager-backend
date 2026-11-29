@@ -42,13 +42,7 @@ router.post('/devices/:mac/trust',   authorize('bluetooth.pair'), verifyCsrf, ct
 
 // ─── Discoverable & File Transfer (bluetooth.connect / bluetooth.read) ────────
 router.post('/discoverable', authorize('bluetooth.connect'), verifyCsrf, ctrl.setDiscoverable);
-router.post(
-  '/devices/:mac/send-file',
-  authorize('bluetooth.connect'),
-  verifyCsrf,
-  express.raw({ type: 'application/octet-stream', limit: '25mb' }),
-  ctrl.sendFile
-);
+router.post('/devices/:mac/send-file', authorize('bluetooth.connect'), verifyCsrf, ctrl.sendFile);
 router.get('/transfers/inbox', authorize('bluetooth.read'), ctrl.getReceivedFiles);
 
 module.exports = router;

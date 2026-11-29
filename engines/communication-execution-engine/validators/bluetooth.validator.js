@@ -57,7 +57,21 @@ const scanBody = {
   },
 };
 
+const sendFileBody = {
+  validate(body = {}) {
+    const rawPath = body && typeof body.filePath === 'string' ? body.filePath.trim() : '';
+    if (!rawPath) {
+      return {
+        error: { details: [{ message: 'filePath is required and must be a valid path string on the Raspberry Pi' }] },
+        value: null,
+      };
+    }
+    return { error: null, value: { filePath: rawPath } };
+  },
+};
+
 module.exports = {
   macParam,
   scanBody,
+  sendFileBody,
 };

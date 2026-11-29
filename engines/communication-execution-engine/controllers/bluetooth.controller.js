@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { sendSuccess, sendError } = require('../utils/response');
-const { macParam, scanBody } = require('../validators/bluetooth.validator');
+const { macParam, scanBody, sendFileBody } = require('../validators/bluetooth.validator');
 const processOrchestrator = require('../orchestrators/process.orchestrator');
 const { HTTP_STATUS } = require('../../../shared/errors/errorCodes');
 
@@ -195,44 +195,28 @@ const setDiscoverable = async (req, res, next) => {
 
 /**
  * POST /api/v1/bluetooth/devices/:mac/send-file
- * Supports either:
- *  - Raw binary body (Content-Type: application/octet-stream) with `x-file-name` header
- *  - JSON body { filePath: "/path/on/pi" }
+ * Body: { filePath: "/home/task-manager/document.pdf" }
  */
 const sendFile = async (req, res, next) => {
-  let tempFilePath = null;
   try {
-    const { error, value } = macParam.validate(req.params);
-    if (error) {
-      return sendError(res, error.details[0].message, 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    const { error: paramErr, value: paramVal } = macParam.validate(req.params);
+    if (paramErr) {
+      return sendError(res, paramErr.details[0].message, 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
     }
 
-    let targetPath = null;
-
-    if (Buffer.isBuffer(req.body) && req.body.length > 0) {
-      const rawName = req.headers['x-file-name'] || 'bluetooth-upload.bin';
-      const safeName = path.basename(String(rawName)).replace(/[^a-zA-Z0-9._-]/g, '_') || 'upload.bin';
-      tempFilePath = path.join(os.tmpdir(), `bt-send-${Date.now()}-${safeName}`);
-      fs.writeFileSync(tempFilePath, req.body);
-      targetPath = tempFilePath;
-    } else if (req.body && typeof req.body.filePath === 'string' && req.body.filePath.trim()) {
-      targetPath = req.body.filePath.trim();
-    } else {
-      return sendError(res, 'Provide a file upload or a valid filePath on the Raspberry Pi', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    const { error: bodyErr, value: bodyVal } = sendFileBody.validate(req.body);
+    if (bodyErr) {
+      return sendError(res, bodyErr.details[0].message, 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
     }
 
-    const result = await processOrchestrator.sendBluetoothFile(value.mac, targetPath, req.user, req);
+    const result = await processOrchestrator.sendBluetoothFile(paramVal.mac, bodyVal.filePath, req.user, req);
     return sendSuccess(
       res,
       result,
-      result.success ? `File sent to ${value.mac}` : (result.error || 'File transfer failed')
+      result.success ? `File sent to ${paramVal.mac}` : (result.error || 'File transfer failed')
     );
   } catch (err) {
     next(err);
-  } finally {
-    if (tempFilePath && fs.existsSync(tempFilePath)) {
-      try { fs.unlinkSync(tempFilePath); } catch (_) {}
-    }
   }
 };
 
