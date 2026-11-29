@@ -314,10 +314,10 @@ class BluetoothCollector {
       if (!success && /Failed/i.test(output)) {
         if (/br-connection-profile-unavailable|Protocol not available/i.test(output)) {
           return {
-            success: false,
+            success: true,
             mac: safeMac,
-            error:
-              'Device is paired, but no connectable profile (e.g. audio) is available on this headless Pi. For phones/PCs, use "Send File" directly without Connect.',
+            message:
+              'Device is online and paired. Ready for file transfers (connections are managed on-demand).',
           };
         }
         if (/Page Timeout|Host is down/i.test(output)) {
@@ -333,7 +333,7 @@ class BluetoothCollector {
           error: 'Connection failed. Make sure the device is powered on, in range, and paired.',
         };
       }
-      return { success: true, mac: safeMac };
+      return { success: true, mac: safeMac, message: 'Connected successfully.' };
     } catch (err) {
       return { success: false, mac: safeMac, error: err.message };
     }
@@ -491,11 +491,19 @@ class BluetoothCollector {
 
     seLogger.info('[BT Collector] sendFile via obexctl', { mac: safeMac, filePath, size: stat.size });
 
-    // Ensure DBUS_SESSION_BUS_ADDRESS is available for obexctl
+    // Ensure obex user service is active
+    try {
+      const { execSync } = require('child_process');
+      execSync('systemctl --user start obex 2>/dev/null || true');
+    } catch (_) {}
+
+    // Ensure DBUS_SESSION_BUS_ADDRESS & XDG_RUNTIME_DIR are available for obexctl
     const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
     const defaultBus = `unix:path=/run/user/${uid}/bus`;
+    const defaultXdg = `/run/user/${uid}`;
     const env = {
       ...process.env,
+      XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || defaultXdg,
       DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || defaultBus,
     };
 
@@ -503,7 +511,8 @@ class BluetoothCollector {
       let stdout = '';
       let stderr = '';
       let settled = false;
-      let sentCommand = false;
+      let connectSent = false;
+      let fileSent = false;
 
       const child = spawn('obexctl', [], {
         shell: false,
@@ -524,21 +533,42 @@ class BluetoothCollector {
         finish({
           success: false,
           mac: safeMac,
-          error: 'File transfer timed out. Ensure the target device accepted the incoming Bluetooth file prompt.',
+          error: 'File transfer timed out (60s). Ensure the target device accepted the incoming file prompt.',
         });
       }, 60000);
+
+      const sendConnectCommand = () => {
+        if (connectSent || settled) return;
+        connectSent = true;
+        try {
+          child.stdin.write(`connect ${safeMac} opp\n`);
+        } catch (err) {
+          finish({ success: false, mac: safeMac, error: err.message });
+        }
+      };
 
       child.stdout.on('data', (chunk) => {
         const text = chunk.toString().replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
         stdout += text;
 
-        if (!sentCommand && /Connection successful/i.test(stdout)) {
-          sentCommand = true;
-          try {
-            child.stdin.write(`send "${filePath.replace(/"/g, '\\"')}"\n`);
-          } catch (_) {}
+        // Step 1: Wait for obexctl prompt before sending connect
+        if (!connectSent && (text.includes('[NEW] Client') || text.includes('[obex]#'))) {
+          setTimeout(sendConnectCommand, 200);
         }
 
+        // Step 2: Once connected or session active, send the file
+        if (connectSent && !fileSent && (text.includes('Connection successful') || text.includes('session'))) {
+          fileSent = true;
+          setTimeout(() => {
+            if (!settled) {
+              try {
+                child.stdin.write(`send "${filePath.replace(/"/g, '\\"')}"\n`);
+              } catch (_) {}
+            }
+          }, 300);
+        }
+
+        // Transfer completed successfully
         if (/Status:\s*complete/i.test(stdout)) {
           finish({
             success: true,
@@ -546,7 +576,26 @@ class BluetoothCollector {
             fileName: path.basename(filePath),
             bytesTransferred: stat.size,
           });
-        } else if (/Status:\s*error/i.test(stdout) || /Failed to connect/i.test(stdout) || /org\.bluez\.obex\.Error/i.test(stdout)) {
+        }
+        // Specific error messages for clear user guidance
+        else if (/Unable to find service record/i.test(stdout)) {
+          finish({
+            success: false,
+            mac: safeMac,
+            error:
+              'Target device did not advertise a Bluetooth File Transfer (OBEX) service. On Windows PCs, open "Receive a file" in Bluetooth Settings first. On Android phones, ensure Bluetooth is active and screen unlocked.',
+          });
+        } else if (/Host is down|Page Timeout/i.test(stdout)) {
+          finish({
+            success: false,
+            mac: safeMac,
+            error: 'Target device is out of range or Bluetooth is turned off.',
+          });
+        } else if (
+          /Failed to connect/i.test(stdout) ||
+          /org\.bluez\.obex\.Error/i.test(stdout) ||
+          /Status:\s*error/i.test(stdout)
+        ) {
           finish({
             success: false,
             mac: safeMac,
@@ -565,11 +614,8 @@ class BluetoothCollector {
         }
       });
 
-      try {
-        child.stdin.write(`connect ${safeMac}\n`);
-      } catch (err) {
-        finish({ success: false, mac: safeMac, error: err.message });
-      }
+      // Fallback: trigger connect command after 800ms if prompt wasn't matched
+      setTimeout(sendConnectCommand, 800);
     });
   }
 
@@ -578,8 +624,9 @@ class BluetoothCollector {
    */
   getReceivedFiles() {
     const dirs = [
-      path.join(os.homedir(), 'Downloads'),
       path.join(os.homedir(), 'bluetooth-inbox'),
+      path.join(os.homedir(), 'Downloads'),
+      path.join(os.homedir(), '.cache', 'obexd'),
     ];
     const files = [];
     for (const dir of dirs) {
@@ -599,7 +646,16 @@ class BluetoothCollector {
         }
       } catch (_) {}
     }
-    return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 20);
+    const seen = new Set();
+    const deduped = [];
+    for (const f of files) {
+      const key = `${f.name}:${f.size}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(f);
+      }
+    }
+    return deduped.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 20);
   }
 }
 
