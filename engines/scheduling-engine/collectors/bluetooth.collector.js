@@ -153,7 +153,42 @@ class BluetoothCollector {
     this._autoAccept = false;
 
     if (process.platform === 'linux') {
-      this._startObexAgent();
+      this._ensureObexServiceAndProfile().then(() => {
+        this._startObexAgent();
+      }).catch((err) => {
+        seLogger.warn(`[BT Collector] Setup OBEX error: ${err.message}`);
+        this._startObexAgent();
+      });
+    }
+  }
+
+  /**
+   * Ensure user obex.service is active and OBEX Object Push (00001105) profile is registered
+   * with BlueZ bluetoothd. Works around upstream BlueZ #2315 initialization race condition.
+   */
+  async _ensureObexServiceAndProfile() {
+    try {
+      // 1. Ensure user obex.service is started
+      await new Promise((resolve) => {
+        const child = spawn('systemctl', ['--user', 'start', 'obex'], { stdio: 'ignore' });
+        child.on('close', resolve);
+        child.on('error', resolve);
+      });
+
+      // 2. Check if 00001105 (OBEX Object Push) is registered in bluetoothd
+      const showOut = await runBluetoothctl(['show'], 4000).catch(() => '');
+      if (!/00001105/i.test(showOut)) {
+        seLogger.info('[BT Collector] OBEX Object Push (00001105) not registered. Triggering bluetooth daemon refresh to resolve BlueZ #2315 race...');
+        await new Promise((resolve) => {
+          const child = spawn('sudo', ['-n', 'systemctl', 'restart', 'bluetooth'], { stdio: 'ignore' });
+          child.on('close', resolve);
+          child.on('error', resolve);
+        });
+        // Brief pause for bluetooth adapter to re-initialize
+        await new Promise((res) => setTimeout(res, 1500));
+      }
+    } catch (err) {
+      seLogger.warn(`[BT Collector] _ensureObexServiceAndProfile warning: ${err.message}`);
     }
   }
 

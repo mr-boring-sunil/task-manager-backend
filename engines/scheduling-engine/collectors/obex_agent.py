@@ -194,18 +194,45 @@ def main():
 
     agent = ObexAgent(session_bus, AGENT_PATH)
 
+    def register_agent():
+        try:
+            obex_obj = session_bus.get_object("org.bluez.obex", "/org/bluez/obex")
+            manager = dbus.Interface(obex_obj, "org.bluez.obex.AgentManager1")
+            manager.RegisterAgent(AGENT_PATH)
+            sys.stdout.write(json.dumps({"type": "AGENT_READY", "path": AGENT_PATH}) + "\n")
+            sys.stdout.flush()
+            return True
+        except Exception as e:
+            sys.stderr.write(f"[OBEX Agent] RegisterAgent failed (obexd might not be ready yet): {e}\n")
+            sys.stderr.flush()
+            return False
+
+    # Attempt initial registration
+    register_agent()
+
+    # Re-register if obexd restarts or acquires name
+    def on_name_owner_changed(name, old_owner, new_owner):
+        if name == "org.bluez.obex" and new_owner:
+            sys.stderr.write("[OBEX Agent] org.bluez.obex appeared, re-registering agent...\n")
+            sys.stderr.flush()
+            register_agent()
+
     try:
-        obex_obj = session_bus.get_object("org.bluez.obex", "/org/bluez/obex")
-        manager = dbus.Interface(obex_obj, "org.bluez.obex.AgentManager1")
-        manager.RegisterAgent(AGENT_PATH)
+        session_bus.add_signal_receiver(
+            on_name_owner_changed,
+            signal_name="NameOwnerChanged",
+            dbus_interface="org.freedesktop.DBus"
+        )
     except Exception as e:
-        sys.stderr.write(f"[OBEX Agent] Fatal: Failed to register with obexd AgentManager1: {e}\n")
-        sys.exit(1)
+        sys.stderr.write(f"[OBEX Agent] Failed to subscribe to NameOwnerChanged: {e}\n")
+        sys.stderr.flush()
 
     loop = GLib.MainLoop()
 
     def handle_signal(*args):
         try:
+            obex_obj = session_bus.get_object("org.bluez.obex", "/org/bluez/obex")
+            manager = dbus.Interface(obex_obj, "org.bluez.obex.AgentManager1")
             manager.UnregisterAgent(AGENT_PATH)
         except Exception:
             pass
@@ -216,14 +243,12 @@ def main():
 
     setup_stdin_channel(agent, loop)
 
-    # Inform parent Node.js process that Agent is active
-    sys.stdout.write(json.dumps({"type": "AGENT_READY", "path": AGENT_PATH}) + "\n")
-    sys.stdout.flush()
-
     try:
         loop.run()
     finally:
         try:
+            obex_obj = session_bus.get_object("org.bluez.obex", "/org/bluez/obex")
+            manager = dbus.Interface(obex_obj, "org.bluez.obex.AgentManager1")
             manager.UnregisterAgent(AGENT_PATH)
         except Exception:
             pass
