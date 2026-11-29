@@ -4,9 +4,6 @@
  * Raspberry Pi Task Manager — Communication & Execution Engine
  */
 
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
 const { sendSuccess, sendError } = require('../utils/response');
 const { macParam, scanBody, sendFileBody } = require('../validators/bluetooth.validator');
 const processOrchestrator = require('../orchestrators/process.orchestrator');

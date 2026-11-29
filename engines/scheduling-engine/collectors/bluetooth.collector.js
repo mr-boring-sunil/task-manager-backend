@@ -400,7 +400,6 @@ class BluetoothCollector {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
 
-      child.stdout.on('data', (data) => { stdout += data.toString(); });
       child.stderr.on('data', () => {});
 
       child.on('error', (err) => {

@@ -24,13 +24,18 @@ class ObexAgent(dbus.service.Object):
         self.bus = bus
         self.pending = {}
         self.req_counter = 0
+        try:
+            self.sys_bus = dbus.SystemBus()
+        except Exception:
+            self.sys_bus = None
 
     def _get_device_name(self, mac):
         """Lookup friendly device name from BlueZ system bus if available."""
+        if not self.sys_bus:
+            return mac
         try:
-            sys_bus = dbus.SystemBus()
             manager = dbus.Interface(
-                sys_bus.get_object("org.bluez", "/"),
+                self.sys_bus.get_object("org.bluez", "/"),
                 "org.freedesktop.DBus.ObjectManager"
             )
             objects = manager.GetManagedObjects()
