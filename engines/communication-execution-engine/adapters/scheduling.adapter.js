@@ -211,6 +211,18 @@ class SchedulingAdapter {
       return this.se.browseBluetoothFiles(targetDir);
     }, requestId);
   }
+
+  async browseFiles(targetDir, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'browseFiles', async () => {
+      return this.se.browseFiles(targetDir);
+    }, requestId);
+  }
+
+  async deleteFile(targetPath, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'deleteFile', async () => {
+      return this.se.deleteFile(targetPath);
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();

@@ -50,4 +50,7 @@ module.exports = {
   rejectBluetoothTransfer: (id) => schedulingInterface.rejectBluetoothTransfer(id),
   getBluetoothAutoAccept: () => schedulingInterface.getBluetoothAutoAccept(),
   setBluetoothAutoAccept: (enabled) => schedulingInterface.setBluetoothAutoAccept(enabled),
+  browseBluetoothFiles: (targetDir) => schedulingInterface.browseBluetoothFiles(targetDir),
+  browseFiles: (targetDir) => schedulingInterface.browseFiles(targetDir),
+  deleteFile: (targetPath) => schedulingInterface.deleteFile(targetPath),
 };

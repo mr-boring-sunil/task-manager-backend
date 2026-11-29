@@ -23,6 +23,7 @@ const processRoutes = require('./engines/communication-execution-engine/routes/p
 const metricsRoutes = require('./engines/communication-execution-engine/routes/metrics.routes');
 const streamRoutes = require('./engines/communication-execution-engine/routes/stream.routes');
 const bluetoothRoutes = require('./engines/communication-execution-engine/routes/bluetooth.routes');
+const storageRoutes = require('./engines/communication-execution-engine/routes/storage.routes');
 
 const createApp = () => {
   const app = express();
@@ -55,7 +56,7 @@ const createApp = () => {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key', 'x-csrf-token', 'x-request-id'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key', 'x-csrf-token', 'x-request-id', 'x-session-token'],
     })
   );
 
@@ -96,6 +97,7 @@ const createApp = () => {
   app.use('/api/v1/metrics', metricsRoutes);
   app.use('/api/v1/stream', streamRoutes);
   app.use('/api/v1/bluetooth', bluetoothRoutes);
+  app.use('/api/v1/storage', storageRoutes);
 
   // 404 Catch-All Handler
   app.use(notFoundHandler);

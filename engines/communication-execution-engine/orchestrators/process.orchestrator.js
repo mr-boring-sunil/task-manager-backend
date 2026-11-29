@@ -535,6 +535,39 @@ class ProcessOrchestrator {
     await this.dse.authorizeAction(user, 'bluetooth:read', { targetDir }, reqId);
     return this.se.browseBluetoothFiles(targetDir, reqId);
   }
+
+  /**
+   * Browse files and directories in centralized File Explorer.
+   */
+  async browseFiles(targetDir, user = null) {
+    const reqId = generateRequestId('fs_browse');
+    if (user) {
+      await this.dse.authorizeAction(user, 'storage:read', { targetDir }, reqId);
+    }
+    return this.se.browseFiles(targetDir, reqId);
+  }
+
+  /**
+   * Delete a file or directory safely in File Explorer.
+   */
+  async deleteFile(targetPath, user = null, req = null) {
+    const reqId = generateRequestId('fs_delete');
+    await this.dse.authorizeAction(user, 'storage:delete', { targetPath }, reqId);
+    const result = await this.se.deleteFile(targetPath, reqId);
+
+    await this.dse.recordAuditEvent({
+      username: user ? user.username : 'system',
+      action: 'storage:file_delete',
+      resource_type: 'filesystem',
+      resource_id: targetPath,
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: result,
+    }, reqId).catch(() => {});
+
+    return result;
+  }
 }
 
 module.exports = new ProcessOrchestrator();

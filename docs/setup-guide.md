@@ -13,34 +13,25 @@
 
 ---
 
-## 2. Quick Start Installation
+## 2. Quick Start Installation on a New Raspberry Pi
 
-1. Navigate to the backend directory:
-   ```bash
-   cd task-manager/backend
-   ```
+Run the automated installer script which configures Linux PAM, user permissions, and systemd service:
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+```bash
+cd task-manager/backend
+chmod +x scripts/install-rpi.sh
+./scripts/install-rpi.sh
+```
 
-3. Set up environment variables:
-   ```bash
-   cp .env.example .env
-   ```
+The script automatically:
+1. Installs system dependencies (`python3`, `libpam0g`, `procps`, `coreutils`).
+2. Adds the current user to Linux group `shadow` (needed for PAM password verification of multi-user accounts).
+3. Configures `/etc/pam.d/task-manager`.
+4. Installs and starts `/etc/systemd/system/my-node-app.service` on port `5000`.
 
-4. Seed the initial administrative user (optional; auto-seeded on first run):
-   ```bash
-   node scripts/seedAdmin.js admin AdminPassword123!
-   ```
+---
 
-5. Start the backend server:
-   ```bash
-   npm start
-   ```
-
-The server will be reachable at `http://localhost:5000`.
+## 3. Manual Installation Steps (Alternative)
 
 ---
 

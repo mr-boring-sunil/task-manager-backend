@@ -95,6 +95,17 @@ class DatabaseSecurityEngineInterface {
         }
       }
 
+      // Also support session token via URL query parameter (critical for EventSource SSE streams)
+      if (!sessionToken && credentialsOrReq.query) {
+        const queryToken = credentialsOrReq.query.token || credentialsOrReq.query.sessionToken;
+        if (queryToken && typeof queryToken === 'string') {
+          const cleanToken = queryToken.trim();
+          if (cleanToken.length === 64 && /^[0-9a-f]+$/i.test(cleanToken)) {
+            sessionToken = cleanToken;
+          }
+        }
+      }
+
       if (sessionToken) {
         try {
           const sessionUser = await authenticationService.validateSession(sessionToken);

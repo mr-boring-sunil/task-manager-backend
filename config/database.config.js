@@ -3,13 +3,20 @@
  * Raspberry Pi Task Manager — Unified Backend
  */
 
-require('dotenv').config();
 const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
+require('dotenv').config();
 
 const defaultDbPath = path.resolve(__dirname, '..', 'data', 'task_manager.db');
 
+const resolveDbPath = () => {
+  if (!process.env.DATABASE_FILE) return defaultDbPath;
+  if (path.isAbsolute(process.env.DATABASE_FILE)) return process.env.DATABASE_FILE;
+  return path.resolve(__dirname, '..', process.env.DATABASE_FILE);
+};
+
 module.exports = {
-  dbPath: process.env.DATABASE_FILE ? path.resolve(process.env.DATABASE_FILE) : defaultDbPath,
+  dbPath: resolveDbPath(),
   walMode: process.env.DATABASE_WAL_MODE !== 'false',
   timeout: 5000,
   initialAdmin: {

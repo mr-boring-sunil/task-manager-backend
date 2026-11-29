@@ -4,7 +4,7 @@
  * Raspberry Pi Task Manager — Database & Security Engine
  */
 
-const { ROLE_PERMISSIONS, normalizePermission } = require('../config/permissions.config');
+const { PERMISSIONS, ROLE_PERMISSIONS, normalizePermission } = require('../config/permissions.config');
 const { PROTECTED_PIDS } = require('../../../config/server.config');
 const auditService = require('../audit/audit.service');
 const { dseLogger } = require('../../../shared/logger/engineLogger');
@@ -35,17 +35,7 @@ class AuthorizationService {
   getPermissionsForRole(role) {
     const perms = ROLE_PERMISSIONS[role] || [];
     if (perms.includes('*')) {
-      return [
-        'system.read',
-        'process.read',
-        'process.create',
-        'process.terminate',
-        'process.pause',
-        'process.resume',
-        'process.priority',
-        'user.manage',
-        'role.manage',
-      ];
+      return Object.values(PERMISSIONS);
     }
     return [...perms];
   }

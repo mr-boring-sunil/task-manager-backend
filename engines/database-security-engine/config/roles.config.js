@@ -14,7 +14,7 @@ const ROLES = {
 // Configurable admin Linux accounts (comma-separated usernames)
 // By default, common Raspberry Pi administrative users or configured users
 const parseAdminUsers = () => {
-  const envUsers = process.env.ADMIN_USERS || `${process.env.ADMIN_USERNAME || 'admin'},pi,root`;
+  const envUsers = process.env.ADMIN_USERS || `${process.env.ADMIN_USERNAME || 'admin'},task-manager,pi,root`;
   return envUsers
     .split(',')
     .map((u) => u.trim().toLowerCase())

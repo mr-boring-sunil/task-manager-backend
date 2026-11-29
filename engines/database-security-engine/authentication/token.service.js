@@ -119,12 +119,18 @@ class TokenService {
   authenticateRequest(req) {
     const authHeader = req.headers ? req.headers.authorization : null;
     const apiKeyHeader = req.headers ? req.headers['x-api-key'] : null;
+    const queryApiKey = req.query ? (req.query.apiKey || req.query.api_key) : null;
+    const queryToken = req.query ? (req.query.token || req.query.sessionToken) : null;
 
     let token = null;
     if (apiKeyHeader) {
       token = apiKeyHeader;
+    } else if (queryApiKey) {
+      token = queryApiKey;
     } else if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7);
+    } else if (queryToken) {
+      token = queryToken;
     }
 
     // 1. Check API Key matching configured API_KEY

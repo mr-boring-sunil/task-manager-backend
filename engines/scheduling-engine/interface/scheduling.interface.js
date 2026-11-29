@@ -7,6 +7,7 @@
 const processManager = require('../managers/process.manager');
 const systemMonitor = require('../monitoring/system.monitor');
 const bluetoothManager = require('../managers/bluetooth.manager');
+const fileManager = require('../managers/file.manager');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 
 class SchedulingEngineInterface {
@@ -176,7 +177,17 @@ class SchedulingEngineInterface {
 
   async browseBluetoothFiles(targetDir) {
     seLogger.debug('browseBluetoothFiles invoked', { targetDir });
-    return bluetoothManager.browseFiles(targetDir);
+    return fileManager.browseFiles(targetDir);
+  }
+
+  async browseFiles(targetDir) {
+    seLogger.debug('browseFiles invoked', { targetDir });
+    return fileManager.browseFiles(targetDir);
+  }
+
+  async deleteFile(targetPath) {
+    seLogger.info('deleteFile invoked', { targetPath });
+    return fileManager.deleteFile(targetPath);
   }
 }
 

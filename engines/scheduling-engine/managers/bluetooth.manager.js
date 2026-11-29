@@ -8,6 +8,7 @@
  */
 
 const bluetoothCollector = require('../collectors/bluetooth.collector');
+const fileManager = require('./file.manager');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 
 class BluetoothManager {
@@ -189,7 +190,7 @@ class BluetoothManager {
    * @param {string} [targetDir]
    */
   async browseFiles(targetDir) {
-    return bluetoothCollector.browseFiles(targetDir);
+    return fileManager.browseFiles(targetDir);
   }
 }
 

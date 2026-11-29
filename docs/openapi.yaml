@@ -12,6 +12,58 @@ servers:
     description: API v1 Endpoint
 
 paths:
+  /auth/login:
+    post:
+      summary: Authenticate Linux user credentials
+      description: Validates Linux credentials via PAM and establishes a secure session cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  example: pi
+                password:
+                  type: string
+                  example: raspberry
+      responses:
+        '200':
+          description: Authentication successful
+        '401':
+          description: Invalid username or password
+
+  /auth/session:
+    get:
+      summary: Validate current application session
+      description: Verifies active session token from cookie.
+      responses:
+        '200':
+          description: Active session confirmed
+        '401':
+          description: Session invalid or expired
+
+  /auth/me:
+    get:
+      summary: Get current authenticated user
+      description: Returns user identity, role, and granted permissions.
+      responses:
+        '200':
+          description: User profile and permissions returned
+        '401':
+          description: Unauthorized
+
+  /auth/logout:
+    post:
+      summary: Terminate and revoke session
+      description: Revokes session in database and clears session cookies.
+      responses:
+        '200':
+          description: Logout successful
+
   /processes:
     get:
       summary: List running processes
@@ -492,6 +544,89 @@ paths:
 
                   event: processes
                   data: {"processes":[{"pid":2450,"name":"node","cpu":1.5,"memory":2.8}]}
+
+  /storage/files/browse:
+    get:
+      summary: Browse Files and Directories
+      description: Lists files and directories for the centralized file explorer.
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+          description: Directory path to browse (defaults to homedir)
+      responses:
+        '200':
+          description: Directory contents retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      currentPath:
+                        type: string
+                      parentPath:
+                        type: string
+                        nullable: true
+                      homePath:
+                        type: string
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            path:
+                              type: string
+                            type:
+                              type: string
+                              enum: [file, directory]
+                            size:
+                              type: integer
+                            extension:
+                              type: string
+                              nullable: true
+                            modifiedAt:
+                              type: string
+                              format: date-time
+                      count:
+                        type: integer
+
+  /storage/files:
+    delete:
+      summary: Safely Delete File or Directory
+      description: Deletes a target file or directory with system directory protection and security safeguards.
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path:
+                  type: string
+                  example: /home/pi/Downloads/temp.txt
+      responses:
+        '200':
+          description: File or directory deleted successfully
+        '400':
+          description: Invalid path parameter
+        '401':
+          description: Authentication required
+        '403':
+          description: Target path is a protected system directory or root
+        '404':
+          description: File or directory not found
 
 components:
   securitySchemes:
