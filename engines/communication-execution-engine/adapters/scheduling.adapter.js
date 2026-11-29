@@ -179,6 +179,32 @@ class SchedulingAdapter {
       return this.se.getBluetoothReceivedFiles();
     }, requestId);
   }
+
+  getPendingBluetoothTransfers(requestId = null) {
+    return this.se.getPendingBluetoothTransfers();
+  }
+
+  async acceptBluetoothTransfer(id, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'acceptBluetoothTransfer', async () => {
+      return this.se.acceptBluetoothTransfer(id);
+    }, requestId);
+  }
+
+  async rejectBluetoothTransfer(id, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'rejectBluetoothTransfer', async () => {
+      return this.se.rejectBluetoothTransfer(id);
+    }, requestId);
+  }
+
+  getBluetoothAutoAccept() {
+    return this.se.getBluetoothAutoAccept();
+  }
+
+  async setBluetoothAutoAccept(enabled, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'setBluetoothAutoAccept', async () => {
+      return this.se.setBluetoothAutoAccept(enabled);
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();

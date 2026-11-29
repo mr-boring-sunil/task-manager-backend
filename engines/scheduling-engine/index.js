@@ -45,4 +45,9 @@ module.exports = {
   setBluetoothDiscoverable: (enabled) => schedulingInterface.setBluetoothDiscoverable(enabled),
   sendBluetoothFile: (mac, filePath) => schedulingInterface.sendBluetoothFile(mac, filePath),
   getBluetoothReceivedFiles: () => schedulingInterface.getBluetoothReceivedFiles(),
+  getPendingBluetoothTransfers: () => schedulingInterface.getPendingBluetoothTransfers(),
+  acceptBluetoothTransfer: (id) => schedulingInterface.acceptBluetoothTransfer(id),
+  rejectBluetoothTransfer: (id) => schedulingInterface.rejectBluetoothTransfer(id),
+  getBluetoothAutoAccept: () => schedulingInterface.getBluetoothAutoAccept(),
+  setBluetoothAutoAccept: (enabled) => schedulingInterface.setBluetoothAutoAccept(enabled),
 };

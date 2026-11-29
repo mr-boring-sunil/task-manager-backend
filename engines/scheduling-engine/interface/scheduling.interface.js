@@ -150,6 +150,29 @@ class SchedulingEngineInterface {
     seLogger.debug('getBluetoothReceivedFiles invoked');
     return bluetoothManager.getReceivedFiles();
   }
+
+  getPendingBluetoothTransfers() {
+    return bluetoothManager.getPendingTransfers();
+  }
+
+  acceptBluetoothTransfer(id) {
+    seLogger.info('acceptBluetoothTransfer invoked', { id });
+    return bluetoothManager.acceptTransfer(id);
+  }
+
+  rejectBluetoothTransfer(id) {
+    seLogger.info('rejectBluetoothTransfer invoked', { id });
+    return bluetoothManager.rejectTransfer(id);
+  }
+
+  getBluetoothAutoAccept() {
+    return bluetoothManager.getAutoAccept();
+  }
+
+  setBluetoothAutoAccept(enabled) {
+    seLogger.info('setBluetoothAutoAccept invoked', { enabled });
+    return bluetoothManager.setAutoAccept(enabled);
+  }
 }
 
 module.exports = new SchedulingEngineInterface();

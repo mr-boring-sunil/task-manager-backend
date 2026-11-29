@@ -146,6 +146,166 @@ function parseDeviceInfo(mac, output) {
 }
 
 class BluetoothCollector {
+  constructor() {
+    this._pendingTransfers = new Map();
+    this._agentProcess = null;
+    this._agentRestartTimer = null;
+    this._autoAccept = false;
+
+    if (process.platform === 'linux') {
+      this._startObexAgent();
+    }
+  }
+
+  /**
+   * Launch background Python OBEX agent to intercept incoming push transfers
+   * and allow Accept / Reject prompt on the dashboard.
+   */
+  _startObexAgent() {
+    const scriptPath = path.join(__dirname, 'obex_agent.py');
+    if (!fs.existsSync(scriptPath)) return;
+
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
+    const env = {
+      ...process.env,
+      XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${uid}`,
+      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=/run/user/${uid}/bus`,
+    };
+
+    try {
+      this._agentProcess = spawn('python3', [scriptPath], {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+
+      let stdoutBuf = '';
+      this._agentProcess.stdout.on('data', (chunk) => {
+        stdoutBuf += chunk.toString();
+        const lines = stdoutBuf.split('\n');
+        stdoutBuf = lines.pop();
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const msg = JSON.parse(trimmed);
+            this._handleAgentMessage(msg);
+          } catch (_) {}
+        }
+      });
+
+      this._agentProcess.stderr.on('data', (d) => {
+        seLogger.debug(`[OBEX Agent STDERR] ${d.toString().trim()}`);
+      });
+
+      this._agentProcess.on('close', (code) => {
+        seLogger.warn(`[BT Collector] OBEX Agent exited with code ${code}`);
+        this._agentProcess = null;
+        if (process.platform === 'linux') {
+          clearTimeout(this._agentRestartTimer);
+          this._agentRestartTimer = setTimeout(() => this._startObexAgent(), 5000);
+        }
+      });
+
+      this._agentProcess.on('error', (err) => {
+        seLogger.warn(`[BT Collector] Failed to spawn OBEX Agent: ${err.message}`);
+      });
+    } catch (err) {
+      seLogger.warn(`[BT Collector] Failed to initialize OBEX Agent: ${err.message}`);
+    }
+  }
+
+  _handleAgentMessage(msg) {
+    if (msg.type === 'INCOMING_REQUEST' && msg.data) {
+      seLogger.info(
+        `[BT Collector] Incoming Bluetooth transfer: "${msg.data.name}" (${msg.data.size} bytes) from ${msg.data.deviceName} (${msg.data.deviceMac})`
+      );
+      this._pendingTransfers.set(msg.data.id, msg.data);
+
+      if (this._autoAccept) {
+        seLogger.info(`[BT Collector] Auto-accepting transfer ${msg.data.id}`);
+        this.acceptTransfer(msg.data.id);
+      }
+    } else if (
+      msg.type === 'TRANSFER_TIMEOUT' ||
+      msg.type === 'DECISION_APPLIED' ||
+      msg.type === 'TRANSFER_CANCELLED'
+    ) {
+      if (msg.id) {
+        this._pendingTransfers.delete(msg.id);
+      }
+    }
+  }
+
+  /**
+   * Get list of pending incoming transfer requests waiting for user decision.
+   */
+  getPendingTransfers() {
+    return Array.from(this._pendingTransfers.values());
+  }
+
+  /**
+   * Accept an incoming file transfer request by ID.
+   */
+  acceptTransfer(id) {
+    const item = this._pendingTransfers.get(id);
+    if (!item) {
+      return { success: false, error: 'Transfer request not found or has expired' };
+    }
+
+    if (this._agentProcess && this._agentProcess.stdin) {
+      try {
+        this._agentProcess.stdin.write(
+          JSON.stringify({
+            type: 'DECISION',
+            id,
+            decision: 'accept',
+            targetPath: item.targetPath,
+          }) + '\n'
+        );
+      } catch (err) {
+        return { success: false, error: err.message };
+      }
+    }
+    this._pendingTransfers.delete(id);
+    return { success: true, id, name: item.name };
+  }
+
+  /**
+   * Reject an incoming file transfer request by ID.
+   */
+  rejectTransfer(id) {
+    const item = this._pendingTransfers.get(id);
+    if (this._agentProcess && this._agentProcess.stdin) {
+      try {
+        this._agentProcess.stdin.write(
+          JSON.stringify({
+            type: 'DECISION',
+            id,
+            decision: 'reject',
+          }) + '\n'
+        );
+      } catch (_) {}
+    }
+    this._pendingTransfers.delete(id);
+    return { success: true, id, name: item?.name };
+  }
+
+  /**
+   * Get auto-accept state.
+   */
+  getAutoAccept() {
+    return this._autoAccept;
+  }
+
+  /**
+   * Toggle auto-accept mode for incoming file transfers.
+   */
+  setAutoAccept(enabled) {
+    this._autoAccept = Boolean(enabled);
+    return this._autoAccept;
+  }
+
   /**
    * Get Bluetooth adapter powered/discoverable state.
    */

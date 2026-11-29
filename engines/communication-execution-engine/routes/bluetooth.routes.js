@@ -44,5 +44,10 @@ router.post('/devices/:mac/trust',   authorize('bluetooth.pair'), verifyCsrf, ct
 router.post('/discoverable', authorize('bluetooth.connect'), verifyCsrf, ctrl.setDiscoverable);
 router.post('/devices/:mac/send-file', authorize('bluetooth.connect'), verifyCsrf, ctrl.sendFile);
 router.get('/transfers/inbox', authorize('bluetooth.read'), ctrl.getReceivedFiles);
+router.get('/transfers/pending', authorize('bluetooth.read'), ctrl.getPendingTransfers);
+router.post('/transfers/pending/:id/accept', authorize('bluetooth.connect'), verifyCsrf, ctrl.acceptTransfer);
+router.post('/transfers/pending/:id/reject', authorize('bluetooth.connect'), verifyCsrf, ctrl.rejectTransfer);
+router.get('/transfers/auto-accept', authorize('bluetooth.read'), ctrl.getAutoAccept);
+router.post('/transfers/auto-accept', authorize('bluetooth.connect'), verifyCsrf, ctrl.setAutoAccept);
 
 module.exports = router;

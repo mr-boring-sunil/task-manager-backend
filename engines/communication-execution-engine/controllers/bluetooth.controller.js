@@ -232,6 +232,77 @@ const getReceivedFiles = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/v1/bluetooth/transfers/pending
+ * Returns list of incoming file transfer requests waiting for accept/reject.
+ */
+const getPendingTransfers = async (req, res, next) => {
+  try {
+    const transfers = await processOrchestrator.getPendingBluetoothTransfers(req.user);
+    return sendSuccess(res, { transfers, count: transfers.length }, 'Pending Bluetooth transfers retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/v1/bluetooth/transfers/pending/:id/accept
+ */
+const acceptTransfer = async (req, res, next) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      return sendError(res, 'Transfer ID is required', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    }
+    const result = await processOrchestrator.acceptBluetoothTransfer(id, req.user, req);
+    return sendSuccess(res, result, result.success ? 'Transfer accepted' : (result.error || 'Failed to accept transfer'));
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/v1/bluetooth/transfers/pending/:id/reject
+ */
+const rejectTransfer = async (req, res, next) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      return sendError(res, 'Transfer ID is required', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    }
+    const result = await processOrchestrator.rejectBluetoothTransfer(id, req.user, req);
+    return sendSuccess(res, result, 'Transfer rejected');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /api/v1/bluetooth/transfers/auto-accept
+ */
+const getAutoAccept = async (req, res, next) => {
+  try {
+    const autoAccept = await processOrchestrator.getBluetoothAutoAccept(req.user);
+    return sendSuccess(res, { autoAccept }, 'Auto-accept setting retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/v1/bluetooth/transfers/auto-accept
+ * Body: { autoAccept: boolean }
+ */
+const setAutoAccept = async (req, res, next) => {
+  try {
+    const enabled = Boolean(req.body && req.body.autoAccept);
+    const autoAccept = await processOrchestrator.setBluetoothAutoAccept(enabled, req.user, req);
+    return sendSuccess(res, { autoAccept }, `Auto-accept mode ${autoAccept ? 'enabled' : 'disabled'}`);
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getStatus,
   listDevices,
@@ -246,4 +317,9 @@ module.exports = {
   setDiscoverable,
   sendFile,
   getReceivedFiles,
+  getPendingTransfers,
+  acceptTransfer,
+  rejectTransfer,
+  getAutoAccept,
+  setAutoAccept,
 };

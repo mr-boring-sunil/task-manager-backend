@@ -145,6 +145,44 @@ class BluetoothManager {
   getReceivedFiles() {
     return bluetoothCollector.getReceivedFiles();
   }
+
+  /**
+   * Get pending incoming file transfer authorization requests.
+   */
+  getPendingTransfers() {
+    return bluetoothCollector.getPendingTransfers();
+  }
+
+  /**
+   * Accept an incoming file transfer request.
+   * @param {string} id
+   */
+  acceptTransfer(id) {
+    return bluetoothCollector.acceptTransfer(id);
+  }
+
+  /**
+   * Reject an incoming file transfer request.
+   * @param {string} id
+   */
+  rejectTransfer(id) {
+    return bluetoothCollector.rejectTransfer(id);
+  }
+
+  /**
+   * Get current auto-accept setting.
+   */
+  getAutoAccept() {
+    return bluetoothCollector.getAutoAccept();
+  }
+
+  /**
+   * Set auto-accept setting.
+   * @param {boolean} enabled
+   */
+  setAutoAccept(enabled) {
+    return bluetoothCollector.setAutoAccept(enabled);
+  }
 }
 
 module.exports = new BluetoothManager();

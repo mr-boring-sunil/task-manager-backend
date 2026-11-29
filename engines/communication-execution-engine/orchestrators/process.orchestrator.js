@@ -448,6 +448,84 @@ class ProcessOrchestrator {
     await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
     return this.se.getBluetoothReceivedFiles(reqId);
   }
+
+  /**
+   * Get pending incoming Bluetooth transfer authorization requests.
+   */
+  async getPendingBluetoothTransfers(user = null) {
+    const reqId = generateRequestId('bt_pending');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.getPendingBluetoothTransfers(reqId);
+  }
+
+  /**
+   * Accept an incoming Bluetooth file transfer request.
+   */
+  async acceptBluetoothTransfer(id, user = null, req = null) {
+    const reqId = generateRequestId('bt_accept');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { id }, reqId);
+    const result = await this.se.acceptBluetoothTransfer(id, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'bluetooth:transfer_accept',
+      resource_type: 'bluetooth_transfer',
+      resource_id: id,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { id, fileName: result.name, error: result.error },
+    }, reqId).catch(() => {});
+    return result;
+  }
+
+  /**
+   * Reject an incoming Bluetooth file transfer request.
+   */
+  async rejectBluetoothTransfer(id, user = null, req = null) {
+    const reqId = generateRequestId('bt_reject');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { id }, reqId);
+    const result = await this.se.rejectBluetoothTransfer(id, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'bluetooth:transfer_reject',
+      resource_type: 'bluetooth_transfer',
+      resource_id: id,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { id, fileName: result.name },
+    }, reqId).catch(() => {});
+    return result;
+  }
+
+  /**
+   * Get auto-accept state.
+   */
+  async getBluetoothAutoAccept(user = null) {
+    const reqId = generateRequestId('bt_auto_get');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.getBluetoothAutoAccept();
+  }
+
+  /**
+   * Set auto-accept state.
+   */
+  async setBluetoothAutoAccept(enabled, user = null, req = null) {
+    const reqId = generateRequestId('bt_auto_set');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { autoAccept: enabled }, reqId);
+    const result = await this.se.setBluetoothAutoAccept(enabled, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'bluetooth:auto_accept',
+      resource_type: 'bluetooth_adapter',
+      resource_id: 'auto_accept',
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { autoAccept: enabled },
+    }, reqId).catch(() => {});
+    return result;
+  }
 }
 
 module.exports = new ProcessOrchestrator();
