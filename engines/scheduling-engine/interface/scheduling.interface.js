@@ -173,6 +173,11 @@ class SchedulingEngineInterface {
     seLogger.info('setBluetoothAutoAccept invoked', { enabled });
     return bluetoothManager.setAutoAccept(enabled);
   }
+
+  async browseBluetoothFiles(targetDir) {
+    seLogger.debug('browseBluetoothFiles invoked', { targetDir });
+    return bluetoothManager.browseFiles(targetDir);
+  }
 }
 
 module.exports = new SchedulingEngineInterface();

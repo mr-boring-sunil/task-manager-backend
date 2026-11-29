@@ -205,6 +205,12 @@ class SchedulingAdapter {
       return this.se.setBluetoothAutoAccept(enabled);
     }, requestId);
   }
+
+  async browseBluetoothFiles(targetDir, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'browseBluetoothFiles', async () => {
+      return this.se.browseBluetoothFiles(targetDir);
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();

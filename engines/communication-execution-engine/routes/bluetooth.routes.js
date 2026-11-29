@@ -43,6 +43,7 @@ router.post('/devices/:mac/trust',   authorize('bluetooth.pair'), verifyCsrf, ct
 // ─── Discoverable & File Transfer (bluetooth.connect / bluetooth.read) ────────
 router.post('/discoverable', authorize('bluetooth.connect'), verifyCsrf, ctrl.setDiscoverable);
 router.post('/devices/:mac/send-file', authorize('bluetooth.connect'), verifyCsrf, ctrl.sendFile);
+router.get('/files/browse', authorize('bluetooth.read'), ctrl.browseFiles);
 router.get('/transfers/inbox', authorize('bluetooth.read'), ctrl.getReceivedFiles);
 router.get('/transfers/pending', authorize('bluetooth.read'), ctrl.getPendingTransfers);
 router.post('/transfers/pending/:id/accept', authorize('bluetooth.connect'), verifyCsrf, ctrl.acceptTransfer);

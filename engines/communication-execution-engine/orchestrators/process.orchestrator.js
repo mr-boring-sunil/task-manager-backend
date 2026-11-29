@@ -526,6 +526,15 @@ class ProcessOrchestrator {
     }, reqId).catch(() => {});
     return result;
   }
+
+  /**
+   * Browse files and directories on Raspberry Pi for selection in Bluetooth transfer.
+   */
+  async browseBluetoothFiles(targetDir, user = null) {
+    const reqId = generateRequestId('bt_browse');
+    await this.dse.authorizeAction(user, 'bluetooth:read', { targetDir }, reqId);
+    return this.se.browseBluetoothFiles(targetDir, reqId);
+  }
 }
 
 module.exports = new ProcessOrchestrator();

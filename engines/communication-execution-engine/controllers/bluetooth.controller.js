@@ -300,6 +300,21 @@ const setAutoAccept = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/v1/bluetooth/files/browse
+ * Query: ?path=/home/task-manager/Downloads
+ * Browses directories and files on the Raspberry Pi so users can visually select a file to send.
+ */
+const browseFiles = async (req, res, next) => {
+  try {
+    const targetPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
+    const result = await processOrchestrator.browseBluetoothFiles(targetPath, req.user);
+    return sendSuccess(res, result, 'Files retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getStatus,
   listDevices,
@@ -319,4 +334,5 @@ module.exports = {
   rejectTransfer,
   getAutoAccept,
   setAutoAccept,
+  browseFiles,
 };

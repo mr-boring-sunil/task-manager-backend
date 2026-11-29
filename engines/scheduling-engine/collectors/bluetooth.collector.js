@@ -851,6 +851,81 @@ class BluetoothCollector {
     }
     return deduped.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 20);
   }
+
+  /**
+   * Browse files and directories on the Raspberry Pi for selection in Bluetooth transfer.
+   * Differentiates files from folders so only valid files can be selected and transferred.
+   * @param {string} [targetDir] - Directory path to browse (defaults to user homedir)
+   */
+  async browseFiles(targetDir) {
+    const home = os.homedir();
+    let resolved = targetDir ? path.resolve(targetDir) : home;
+
+    // Safety fallback: if target directory doesn't exist, default to home
+    if (!fs.existsSync(resolved)) {
+      resolved = home;
+    }
+
+    try {
+      const stat = fs.statSync(resolved);
+      if (!stat.isDirectory()) {
+        resolved = path.dirname(resolved);
+      }
+    } catch (_) {
+      resolved = home;
+    }
+
+    const items = [];
+    const sensitive = new Set(['.ssh', '.bash_history', '.env', 'node_modules', '.git']);
+
+    try {
+      const entries = fs.readdirSync(resolved, { withFileTypes: true });
+
+      for (const entry of entries) {
+        if (sensitive.has(entry.name)) continue;
+        if (entry.name.startsWith('.') && entry.name !== '.config') continue;
+
+        const fullPath = path.join(resolved, entry.name);
+        try {
+          const itemStat = fs.statSync(fullPath);
+          const isDir = entry.isDirectory();
+          const ext = isDir ? null : path.extname(entry.name).replace('.', '').toLowerCase();
+
+          items.push({
+            name: entry.name,
+            path: fullPath,
+            type: isDir ? 'directory' : 'file',
+            size: isDir ? 0 : itemStat.size,
+            extension: ext,
+            modifiedAt: itemStat.mtime.toISOString(),
+          });
+        } catch (_) {
+          // Ignore inaccessible files or broken symlinks
+        }
+      }
+    } catch (err) {
+      seLogger.warn(`[BT Collector] browseFiles error reading "${resolved}": ${err.message}`);
+    }
+
+    // Sort: directories first (alphabetical), then files (alphabetical)
+    items.sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === 'directory' ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    });
+
+    const parsedPath = path.parse(resolved);
+    const parent = resolved === parsedPath.root ? null : path.dirname(resolved);
+
+    return {
+      currentPath: resolved,
+      parentPath: parent,
+      homePath: home,
+      items,
+      count: items.length,
+    };
+  }
 }
 
 module.exports = new BluetoothCollector();

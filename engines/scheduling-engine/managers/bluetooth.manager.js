@@ -183,6 +183,14 @@ class BluetoothManager {
   setAutoAccept(enabled) {
     return bluetoothCollector.setAutoAccept(enabled);
   }
+
+  /**
+   * Browse files and directories on Raspberry Pi for file selection.
+   * @param {string} [targetDir]
+   */
+  async browseFiles(targetDir) {
+    return bluetoothCollector.browseFiles(targetDir);
+  }
 }
 
 module.exports = new BluetoothManager();
