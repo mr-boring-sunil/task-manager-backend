@@ -194,6 +194,11 @@ class SchedulingEngineInterface {
     seLogger.info('zipFile invoked', { targetPath, customZipName });
     return fileManager.zipFile(targetPath, customZipName);
   }
+
+  async unzipFile(targetPath, customDestDir) {
+    seLogger.info('unzipFile invoked', { targetPath, customDestDir });
+    return fileManager.unzipFile(targetPath, customDestDir);
+  }
 }
 
 module.exports = new SchedulingEngineInterface();

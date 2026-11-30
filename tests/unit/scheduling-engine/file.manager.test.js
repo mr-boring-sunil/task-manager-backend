@@ -157,4 +157,29 @@ describe('File Manager Unit Tests', () => {
       expect(res.isDirectory).toBe(true);
     });
   });
+
+  describe('unzipFile', () => {
+    it('rejects empty path with BadRequestError', async () => {
+      await expect(fileManager.unzipFile('')).rejects.toThrow(BadRequestError);
+    });
+
+    it('rejects non-existent file with NotFoundError', async () => {
+      await expect(fileManager.unzipFile(path.join(testDir, 'missing.zip'))).rejects.toThrow(NotFoundError);
+    });
+
+    it('rejects a file that is not a .zip archive with BadRequestError', async () => {
+      await expect(fileManager.unzipFile(testFile1)).rejects.toThrow(BadRequestError);
+    });
+
+    it('successfully extracts a .zip archive into a folder', async () => {
+      const sourceFile = path.join(testDir, 'source-to-unzip.txt');
+      fs.writeFileSync(sourceFile, 'Extracted text content', 'utf8');
+      const zipRes = await fileManager.zipFile(sourceFile);
+
+      const unzipRes = await fileManager.unzipFile(zipRes.archivePath);
+      expect(unzipRes.success).toBe(true);
+      expect(fs.existsSync(unzipRes.extractedTo)).toBe(true);
+      expect(fs.existsSync(path.join(unzipRes.extractedTo, 'source-to-unzip.txt'))).toBe(true);
+    });
+  });
 });

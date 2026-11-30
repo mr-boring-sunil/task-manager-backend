@@ -54,4 +54,5 @@ module.exports = {
   browseFiles: (targetDir) => schedulingInterface.browseFiles(targetDir),
   deleteFile: (targetPath) => schedulingInterface.deleteFile(targetPath),
   zipFile: (targetPath, customZipName) => schedulingInterface.zipFile(targetPath, customZipName),
+  unzipFile: (targetPath, customDestDir) => schedulingInterface.unzipFile(targetPath, customDestDir),
 };

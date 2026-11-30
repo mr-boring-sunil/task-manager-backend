@@ -164,4 +164,60 @@ describe('Storage & File Explorer REST API End-to-End', () => {
       expect(res.body.data.size).toBeGreaterThan(0);
     });
   });
+
+  describe('POST /api/v1/storage/files/unzip', () => {
+    test('returns 401 when unauthenticated', async () => {
+      const res = await request(app)
+        .post('/api/v1/storage/files/unzip')
+        .send({ path: sampleFile })
+        .expect(401);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('returns 400 when path is missing', async () => {
+      const res = await request(app)
+        .post('/api/v1/storage/files/unzip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({})
+        .expect(400);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('returns 400 when file is not a .zip file', async () => {
+      const res = await request(app)
+        .post('/api/v1/storage/files/unzip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({ path: sampleFile })
+        .expect(400);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('successfully extracts a .zip archive and returns 200 OK', async () => {
+      // First create a zip
+      const fileToZip = path.join(testDir, 'e2e-to-unzip.txt');
+      fs.writeFileSync(fileToZip, 'extract this e2e content', 'utf8');
+
+      const zipRes = await request(app)
+        .post('/api/v1/storage/files/zip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({ path: fileToZip })
+        .expect(201);
+
+      const archivePath = zipRes.body.data.archivePath;
+
+      // Now extract it
+      const unzipRes = await request(app)
+        .post('/api/v1/storage/files/unzip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({ path: archivePath })
+        .expect(200);
+
+      expect(unzipRes.body.success).toBe(true);
+      expect(unzipRes.body.data.success).toBe(true);
+      expect(fs.existsSync(unzipRes.body.data.extractedTo)).toBe(true);
+    });
+  });
 });

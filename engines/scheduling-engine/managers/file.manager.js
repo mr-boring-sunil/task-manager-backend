@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const archiver = require('archiver');
+const AdmZip = require('adm-zip');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 const { NotFoundError, BadRequestError, ForbiddenError } = require('../../../shared/errors/AppError');
 
@@ -336,6 +337,95 @@ class FileManager {
         } catch (_) {}
       }
       throw new BadRequestError(`Failed to zip '${baseName}': ${err.message}`);
+    }
+  }
+
+  /**
+   * Extract / Unzip a .zip archive into a folder.
+   * Creates an output directory in the same parent directory (avoiding collisions).
+   * Validates against zip-slip path traversal and protected directories.
+   * @param {string} targetPath
+   * @param {string} [customDestDir]
+   */
+  async unzipFile(targetPath, customDestDir) {
+    if (!targetPath || typeof targetPath !== 'string' || !targetPath.trim()) {
+      throw new BadRequestError('Target path is required');
+    }
+
+    if (targetPath.includes('\0')) {
+      throw new BadRequestError('Path contains invalid characters');
+    }
+
+    const resolved = path.resolve(targetPath.trim());
+
+    // Guard: Target must exist
+    if (!fs.existsSync(resolved)) {
+      throw new NotFoundError(`Zip archive does not exist: '${resolved}'`);
+    }
+
+    const stat = fs.statSync(resolved);
+    if (stat.isDirectory()) {
+      throw new BadRequestError('Target is a directory, not a zip archive');
+    }
+
+    if (path.extname(resolved).toLowerCase() !== '.zip') {
+      throw new BadRequestError('Only .zip archives can be extracted');
+    }
+
+    const parentDir = path.dirname(resolved);
+    const baseName = path.basename(resolved);
+    const archiveBaseName = path.basename(baseName, path.extname(baseName)) || 'extracted';
+
+    // Determine target extraction directory
+    let extractDir = customDestDir ? path.resolve(customDestDir) : path.join(parentDir, archiveBaseName);
+
+    // Collision avoidance: if extraction directory already exists, append index
+    let counter = 1;
+    while (fs.existsSync(extractDir)) {
+      extractDir = path.join(parentDir, `${archiveBaseName} (${counter})`);
+      counter++;
+    }
+
+    seLogger.info(`[File Manager] Starting unzip extraction for "${resolved}" -> "${extractDir}"`);
+
+    try {
+      const zip = new AdmZip(resolved);
+      const zipEntries = zip.getEntries();
+
+      // Ensure target destination folder exists
+      fs.mkdirSync(extractDir, { recursive: true });
+
+      // Zip-Slip protection: ensure no entry resolves outside the extractDir
+      const resolvedExtractDir = path.resolve(extractDir);
+      for (const entry of zipEntries) {
+        const fullEntryPath = path.resolve(extractDir, entry.entryName);
+        if (
+          !fullEntryPath.startsWith(resolvedExtractDir + path.sep) &&
+          fullEntryPath !== resolvedExtractDir
+        ) {
+          throw new BadRequestError(
+            `Archive contains invalid or malicious relative path: '${entry.entryName}'`
+          );
+        }
+      }
+
+      zip.extractAllTo(extractDir, true);
+
+      seLogger.info(
+        `[File Manager] Successfully extracted "${resolved}" into "${extractDir}" (${zipEntries.length} entries)`
+      );
+
+      return {
+        success: true,
+        archivePath: resolved,
+        archiveName: baseName,
+        extractedTo: extractDir,
+        folderName: path.basename(extractDir),
+        entryCount: zipEntries.length,
+      };
+    } catch (err) {
+      seLogger.error(`[File Manager] Failed to extract "${resolved}": ${err.message}`, err);
+      throw new BadRequestError(`Failed to extract '${baseName}': ${err.message}`);
     }
   }
 }

@@ -19,4 +19,7 @@ router.delete('/files', authenticate, authorize('storage.delete'), verifyCsrf, c
 // File compression (zip) requires active authentication, write permission, and CSRF protection
 router.post('/files/zip', authenticate, authorize('storage.write'), verifyCsrf, ctrl.zipFile);
 
+// File extraction (unzip) requires active authentication, write permission, and CSRF protection
+router.post('/files/unzip', authenticate, authorize('storage.write'), verifyCsrf, ctrl.unzipFile);
+
 module.exports = router;

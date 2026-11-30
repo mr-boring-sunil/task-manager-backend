@@ -61,8 +61,28 @@ const zipFile = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/v1/storage/files/unzip
+ * Body: { path: "/home/task-manager/Downloads/archive.zip", destination?: "/custom/dir" }
+ * Extracts a .zip archive into a folder.
+ */
+const unzipFile = async (req, res, next) => {
+  try {
+    const targetPath = (req.body && req.body.path) || req.query.path;
+    if (!targetPath || typeof targetPath !== 'string' || !targetPath.trim()) {
+      throw new BadRequestError('Path is required to unzip an archive');
+    }
+    const destination = req.body && req.body.destination ? String(req.body.destination).trim() : null;
+    const result = await processOrchestrator.unzipFile(targetPath.trim(), req.user, req, destination);
+    return sendSuccess(res, result, 'Archive extracted successfully', 200);
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   browseFiles,
   deleteFile,
   zipFile,
+  unzipFile,
 };

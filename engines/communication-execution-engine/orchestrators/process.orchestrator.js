@@ -590,6 +590,28 @@ class ProcessOrchestrator {
 
     return result;
   }
+
+  /**
+   * Extract (unzip) a .zip archive in File Explorer.
+   */
+  async unzipFile(targetPath, user = null, req = null, customDestDir = null) {
+    const reqId = generateRequestId('fs_unzip');
+    await this.dse.authorizeAction(user, 'storage:write', { targetPath }, reqId);
+    const result = await this.se.unzipFile(targetPath, customDestDir, reqId);
+
+    await this.dse.recordAuditEvent({
+      username: user ? user.username : 'system',
+      action: 'storage:file_unzip',
+      resource_type: 'filesystem',
+      resource_id: targetPath,
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: result,
+    }, reqId).catch(() => {});
+
+    return result;
+  }
 }
 
 module.exports = new ProcessOrchestrator();

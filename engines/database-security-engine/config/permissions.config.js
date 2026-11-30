@@ -46,9 +46,11 @@ const PERMISSION_ALIASES = {
   'storage:read': 'storage.read',
   'storage:write': 'storage.write',
   'storage:zip': 'storage.write',
+  'storage:unzip': 'storage.write',
   'storage:delete': 'storage.delete',
   'files:read': 'storage.read',
   'files:write': 'storage.write',
+  'files:unzip': 'storage.write',
   'files:delete': 'storage.delete',
 };
 

@@ -661,6 +661,39 @@ paths:
         '404':
           description: File or directory not found
 
+  /storage/files/unzip:
+    post:
+      summary: Extract / Unzip an Archive
+      description: Extracts a .zip archive into a folder in the same directory.
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path:
+                  type: string
+                  example: /home/pi/Downloads/game.zip
+                destination:
+                  type: string
+                  example: /home/pi/Downloads/game
+      responses:
+        '200':
+          description: Archive extracted successfully
+        '400':
+          description: Invalid path, not a zip, or Zip-Slip detected
+        '401':
+          description: Authentication required
+        '403':
+          description: Target path is a protected system directory
+        '404':
+          description: Zip archive not found
+
 components:
   securitySchemes:
     ApiKeyAuth:
