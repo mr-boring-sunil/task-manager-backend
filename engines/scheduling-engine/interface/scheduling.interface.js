@@ -189,6 +189,11 @@ class SchedulingEngineInterface {
     seLogger.info('deleteFile invoked', { targetPath });
     return fileManager.deleteFile(targetPath);
   }
+
+  async zipFile(targetPath, customZipName) {
+    seLogger.info('zipFile invoked', { targetPath, customZipName });
+    return fileManager.zipFile(targetPath, customZipName);
+  }
 }
 
 module.exports = new SchedulingEngineInterface();

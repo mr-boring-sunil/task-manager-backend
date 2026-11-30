@@ -16,4 +16,7 @@ router.get('/files/browse', optionalAuthenticate, ctrl.browseFiles);
 // File deletion strictly requires active authentication, delete permission, and CSRF protection
 router.delete('/files', authenticate, authorize('storage.delete'), verifyCsrf, ctrl.deleteFile);
 
+// File compression (zip) requires active authentication, write permission, and CSRF protection
+router.post('/files/zip', authenticate, authorize('storage.write'), verifyCsrf, ctrl.zipFile);
+
 module.exports = router;

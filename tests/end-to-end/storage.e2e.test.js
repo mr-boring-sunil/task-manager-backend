@@ -115,4 +115,53 @@ describe('Storage & File Explorer REST API End-to-End', () => {
       expect(fs.existsSync(fileToDelete)).toBe(false);
     });
   });
+
+  describe('POST /api/v1/storage/files/zip', () => {
+    test('returns 401 when unauthenticated', async () => {
+      const res = await request(app)
+        .post('/api/v1/storage/files/zip')
+        .send({ path: sampleFile })
+        .expect(401);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('returns 400 when path is missing', async () => {
+      const res = await request(app)
+        .post('/api/v1/storage/files/zip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({})
+        .expect(400);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('returns 403 when trying to zip root path', async () => {
+      const rootPath = path.parse(process.cwd()).root;
+      const res = await request(app)
+        .post('/api/v1/storage/files/zip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({ path: rootPath })
+        .expect(403);
+
+      expect(res.body.success).toBe(false);
+    });
+
+    test('successfully zips a file and returns 201 Created with archive info', async () => {
+      const fileToZip = path.join(testDir, 'e2e-zip-me.txt');
+      fs.writeFileSync(fileToZip, 'compress this e2e file', 'utf8');
+
+      const res = await request(app)
+        .post('/api/v1/storage/files/zip')
+        .set('x-api-key', TEST_API_KEY)
+        .send({ path: fileToZip })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.success).toBe(true);
+      expect(res.body.data.archiveName).toBe('e2e-zip-me.zip');
+      expect(fs.existsSync(res.body.data.archivePath)).toBe(true);
+      expect(res.body.data.size).toBeGreaterThan(0);
+    });
+  });
 });

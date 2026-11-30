@@ -21,6 +21,7 @@ const PERMISSIONS = {
   BLUETOOTH_ADMIN: 'bluetooth.admin',
   // Storage & Filesystem permissions
   STORAGE_READ: 'storage.read',
+  STORAGE_WRITE: 'storage.write',
   STORAGE_DELETE: 'storage.delete',
 };
 
@@ -43,8 +44,11 @@ const PERMISSION_ALIASES = {
   'bluetooth:admin': 'bluetooth.admin',
   // Storage colon aliases
   'storage:read': 'storage.read',
+  'storage:write': 'storage.write',
+  'storage:zip': 'storage.write',
   'storage:delete': 'storage.delete',
   'files:read': 'storage.read',
+  'files:write': 'storage.write',
   'files:delete': 'storage.delete',
 };
 
@@ -66,6 +70,7 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.BLUETOOTH_PAIR,
     PERMISSIONS.BLUETOOTH_ADMIN,
     PERMISSIONS.STORAGE_READ,
+    PERMISSIONS.STORAGE_WRITE,
     PERMISSIONS.STORAGE_DELETE,
   ],
   standard: [
@@ -74,6 +79,7 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.BLUETOOTH_READ,
     PERMISSIONS.BLUETOOTH_CONNECT,
     PERMISSIONS.STORAGE_READ,
+    PERMISSIONS.STORAGE_WRITE,
     PERMISSIONS.STORAGE_DELETE,
     // Standard User CANNOT: process.create, process.terminate, process.pause, process.resume, process.priority, user.manage, role.manage, bluetooth.pair, bluetooth.admin
   ],

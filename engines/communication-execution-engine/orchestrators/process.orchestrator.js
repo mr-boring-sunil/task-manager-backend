@@ -568,6 +568,28 @@ class ProcessOrchestrator {
 
     return result;
   }
+
+  /**
+   * Compress (zip) a file or directory in File Explorer.
+   */
+  async zipFile(targetPath, user = null, req = null, customZipName = null) {
+    const reqId = generateRequestId('fs_zip');
+    await this.dse.authorizeAction(user, 'storage:write', { targetPath }, reqId);
+    const result = await this.se.zipFile(targetPath, customZipName, reqId);
+
+    await this.dse.recordAuditEvent({
+      username: user ? user.username : 'system',
+      action: 'storage:file_zip',
+      resource_type: 'filesystem',
+      resource_id: targetPath,
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: result,
+    }, reqId).catch(() => {});
+
+    return result;
+  }
 }
 
 module.exports = new ProcessOrchestrator();

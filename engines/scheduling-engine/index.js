@@ -53,4 +53,5 @@ module.exports = {
   browseBluetoothFiles: (targetDir) => schedulingInterface.browseBluetoothFiles(targetDir),
   browseFiles: (targetDir) => schedulingInterface.browseFiles(targetDir),
   deleteFile: (targetPath) => schedulingInterface.deleteFile(targetPath),
+  zipFile: (targetPath, customZipName) => schedulingInterface.zipFile(targetPath, customZipName),
 };

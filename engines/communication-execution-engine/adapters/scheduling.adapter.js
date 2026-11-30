@@ -223,6 +223,12 @@ class SchedulingAdapter {
       return this.se.deleteFile(targetPath);
     }, requestId);
   }
+
+  async zipFile(targetPath, customZipName = null, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'zipFile', async () => {
+      return this.se.zipFile(targetPath, customZipName);
+    }, requestId);
+  }
 }
 
 module.exports = new SchedulingAdapter();

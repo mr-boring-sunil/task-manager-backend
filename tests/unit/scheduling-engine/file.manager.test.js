@@ -103,4 +103,58 @@ describe('File Manager Unit Tests', () => {
       expect(fs.existsSync(folderToDelete)).toBe(false);
     });
   });
+
+  describe('zipFile', () => {
+    it('rejects empty or whitespace-only path with BadRequestError', async () => {
+      await expect(fileManager.zipFile('')).rejects.toThrow(BadRequestError);
+      await expect(fileManager.zipFile('   ')).rejects.toThrow(BadRequestError);
+    });
+
+    it('rejects null bytes with BadRequestError', async () => {
+      await expect(fileManager.zipFile('/test\0/file.txt')).rejects.toThrow(BadRequestError);
+    });
+
+    it('rejects root directory with ForbiddenError', async () => {
+      const rootPath = path.parse(process.cwd()).root;
+      await expect(fileManager.zipFile(rootPath)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('rejects non-existent file with NotFoundError', async () => {
+      const nonExistent = path.join(testDir, 'ghost-file.txt');
+      await expect(fileManager.zipFile(nonExistent)).rejects.toThrow(NotFoundError);
+    });
+
+    it('successfully zips a single file and creates a .zip archive', async () => {
+      const sourceFile = path.join(testDir, 'zip-source.txt');
+      fs.writeFileSync(sourceFile, 'Content to compress', 'utf8');
+
+      const res = await fileManager.zipFile(sourceFile);
+      expect(res.success).toBe(true);
+      expect(res.archiveName).toBe('zip-source.zip');
+      expect(fs.existsSync(res.archivePath)).toBe(true);
+      expect(res.size).toBeGreaterThan(0);
+      expect(res.isDirectory).toBe(false);
+    });
+
+    it('creates an incremented archive name if zip file already exists', async () => {
+      const sourceFile = path.join(testDir, 'zip-source.txt');
+      const res = await fileManager.zipFile(sourceFile);
+      expect(res.success).toBe(true);
+      expect(res.archiveName).toBe('zip-source (1).zip');
+      expect(fs.existsSync(res.archivePath)).toBe(true);
+    });
+
+    it('successfully zips a directory', async () => {
+      const sourceFolder = path.join(testDir, 'folder-to-zip');
+      fs.mkdirSync(sourceFolder, { recursive: true });
+      fs.writeFileSync(path.join(sourceFolder, 'a.txt'), 'AAA', 'utf8');
+
+      const res = await fileManager.zipFile(sourceFolder);
+      expect(res.success).toBe(true);
+      expect(res.archiveName).toBe('folder-to-zip.zip');
+      expect(fs.existsSync(res.archivePath)).toBe(true);
+      expect(res.size).toBeGreaterThan(0);
+      expect(res.isDirectory).toBe(true);
+    });
+  });
 });

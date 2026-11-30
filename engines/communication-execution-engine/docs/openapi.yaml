@@ -628,6 +628,39 @@ paths:
         '404':
           description: File or directory not found
 
+  /storage/files/zip:
+    post:
+      summary: Compress File or Directory to Zip Archive
+      description: Compresses a target file or folder into a standard .zip archive in the same directory.
+      security:
+        - ApiKeyAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path:
+                  type: string
+                  example: /home/pi/Documents/report.txt
+                customName:
+                  type: string
+                  example: report-archive
+      responses:
+        '201':
+          description: File or directory compressed successfully
+        '400':
+          description: Invalid path or compression failure
+        '401':
+          description: Authentication required
+        '403':
+          description: Target path is a protected system directory
+        '404':
+          description: File or directory not found
+
 components:
   securitySchemes:
     ApiKeyAuth:

@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const archiver = require('archiver');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 const { NotFoundError, BadRequestError, ForbiddenError } = require('../../../shared/errors/AppError');
 
@@ -218,6 +219,123 @@ class FileManager {
     } catch (err) {
       seLogger.error(`[File Manager] Failed to delete "${resolved}": ${err.message}`, err);
       throw new BadRequestError(`Failed to delete '${baseName}': ${err.message}`);
+    }
+  }
+
+  /**
+   * Compress (zip) a file or directory into a standard .zip archive.
+   * Creates the archive in the same parent directory as the target.
+   * Avoids clobbering existing zip files by appending an incrementing index if needed.
+   * @param {string} targetPath
+   * @param {string} [customZipName]
+   */
+  async zipFile(targetPath, customZipName) {
+    if (!targetPath || typeof targetPath !== 'string' || !targetPath.trim()) {
+      throw new BadRequestError('Target path is required');
+    }
+
+    if (targetPath.includes('\0')) {
+      throw new BadRequestError('Path contains invalid characters');
+    }
+
+    const resolved = path.resolve(targetPath.trim());
+    const parsed = path.parse(resolved);
+
+    // Guard 1: Root directory cannot be zipped as a whole
+    if (resolved === parsed.root) {
+      throw new ForbiddenError('Root filesystem cannot be zipped');
+    }
+
+    // Guard 2: Protected system directories
+    const normalized = resolved.replace(/\\/g, '/');
+    if (PROTECTED_SYSTEM_DIRS_LINUX.has(normalized)) {
+      throw new ForbiddenError(`System directory '${resolved}' is protected and cannot be zipped`);
+    }
+
+    // Windows system directory guards
+    if (process.platform === 'win32') {
+      const lower = resolved.toLowerCase();
+      const winDir = (process.env.WINDIR || 'c:\\windows').toLowerCase();
+      if (lower === winDir || lower.startsWith(winDir + '\\')) {
+        throw new ForbiddenError(`Protected Windows system directory '${resolved}' cannot be zipped`);
+      }
+    }
+
+    // Guard 3: Target must exist
+    if (!fs.existsSync(resolved)) {
+      throw new NotFoundError(`File or directory does not exist: '${resolved}'`);
+    }
+
+    const stat = fs.statSync(resolved);
+    const isDirectory = stat.isDirectory();
+    const baseName = path.basename(resolved);
+    const parentDir = path.dirname(resolved);
+
+    // Determine initial archive name
+    let archiveBaseName = customZipName
+      ? path.basename(customZipName, path.extname(customZipName))
+      : isDirectory
+      ? baseName
+      : path.basename(baseName, path.extname(baseName)) || baseName;
+
+    let archiveFileName = `${archiveBaseName}.zip`;
+    let destinationZipPath = path.join(parentDir, archiveFileName);
+
+    // Avoid overwriting existing archives
+    let counter = 1;
+    while (fs.existsSync(destinationZipPath)) {
+      archiveFileName = `${archiveBaseName} (${counter}).zip`;
+      destinationZipPath = path.join(parentDir, archiveFileName);
+      counter++;
+    }
+
+    seLogger.info(`[File Manager] Starting zip compression for "${resolved}" -> "${destinationZipPath}"`);
+
+    try {
+      await new Promise((resolvePromise, rejectPromise) => {
+        const output = fs.createWriteStream(destinationZipPath);
+        const archive = archiver('zip', {
+          zlib: { level: 9 },
+        });
+
+        output.on('close', () => resolvePromise());
+        output.on('error', (err) => rejectPromise(err));
+        archive.on('error', (err) => rejectPromise(err));
+
+        archive.pipe(output);
+
+        if (isDirectory) {
+          archive.directory(resolved, baseName);
+        } else {
+          archive.file(resolved, { name: baseName });
+        }
+
+        archive.finalize().catch(rejectPromise);
+      });
+
+      const zipStat = fs.statSync(destinationZipPath);
+      seLogger.info(
+        `[File Manager] Compression complete: "${destinationZipPath}" (${zipStat.size} bytes)`
+      );
+
+      return {
+        success: true,
+        archivePath: destinationZipPath,
+        archiveName: archiveFileName,
+        sourcePath: resolved,
+        sourceName: baseName,
+        size: zipStat.size,
+        isDirectory,
+      };
+    } catch (err) {
+      seLogger.error(`[File Manager] Failed to zip "${resolved}": ${err.message}`, err);
+      // Clean up partially written file if any
+      if (fs.existsSync(destinationZipPath)) {
+        try {
+          fs.unlinkSync(destinationZipPath);
+        } catch (_) {}
+      }
+      throw new BadRequestError(`Failed to zip '${baseName}': ${err.message}`);
     }
   }
 }

@@ -42,7 +42,27 @@ const deleteFile = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/v1/storage/files/zip
+ * Body: { path: "/home/task-manager/Downloads/report.pdf", customName?: "my-report" }
+ * Compresses a file or directory into a .zip archive.
+ */
+const zipFile = async (req, res, next) => {
+  try {
+    const targetPath = (req.body && req.body.path) || req.query.path;
+    if (!targetPath || typeof targetPath !== 'string' || !targetPath.trim()) {
+      throw new BadRequestError('Path is required to zip a file or directory');
+    }
+    const customName = req.body && req.body.customName ? String(req.body.customName).trim() : null;
+    const result = await processOrchestrator.zipFile(targetPath.trim(), req.user, req, customName);
+    return sendSuccess(res, result, 'File or directory zipped successfully', 201);
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   browseFiles,
   deleteFile,
+  zipFile,
 };
