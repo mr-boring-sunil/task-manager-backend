@@ -515,6 +515,12 @@ class ProcessOrchestrator {
     return this.se.getBluetoothReceivedFiles(reqId);
   }
 
+  async getBluetoothTransfers(user = null, limit = 50) {
+    const reqId = generateRequestId('bt_transfers');
+    await this.dse.authorizeAction(user, 'bluetooth:read', null, reqId);
+    return this.se.getBluetoothTransfers(limit);
+  }
+
   /**
    * Get pending incoming Bluetooth transfer authorization requests.
    */
@@ -674,6 +680,129 @@ class ProcessOrchestrator {
       details: result,
     }, reqId).catch(() => {});
 
+    return result;
+  }
+
+  // ─── Scheduled Script Runs Orchestration ────────────────────────────────────
+
+  async getSchedulerStatus(user = null) {
+    const reqId = generateRequestId('run_sched_status');
+    await this.dse.authorizeAction(user, 'process:read', null, reqId);
+    return this.se.getSchedulerStatus(reqId);
+  }
+
+  async createRun(options, user = null, req = null) {
+    const reqId = generateRequestId('run_create');
+    await this.dse.authorizeAction(
+      user,
+      'process:create',
+      { executableId: options.executableId, filePath: options.filePath },
+      reqId
+    );
+
+    try {
+      const run = await this.se.createRun({ ...options, user }, reqId);
+      await this.dse.recordAuditEvent({
+        user,
+        action: 'run:create',
+        resource_type: 'scheduled_run',
+        resource_id: run.id,
+        status: run.state === 'Failed' ? 'FAILURE' : 'SUCCESS',
+        ip_address: req?.ip || 'unknown',
+        request_id: reqId,
+        details: {
+          runId: run.id,
+          targetType: run.targetType,
+          executableId: run.executableId,
+          policy: run.policy,
+          filePath: run.sourcePath,
+          arguments: run.arguments,
+          state: run.state,
+          failureReason: run.failureReason,
+        },
+      }, reqId).catch(() => {});
+      return run;
+    } catch (err) {
+      await this.dse.recordAuditEvent({
+        user,
+        action: 'run:create',
+        resource_type: 'scheduled_run',
+        resource_id: options.executableId || options.filePath || options.transferId || 'unknown',
+        status: 'FAILURE',
+        ip_address: req?.ip || 'unknown',
+        request_id: reqId,
+        details: { error: err.message, policy: options.policy },
+      }, reqId).catch(() => {});
+      throw err;
+    }
+  }
+
+  async listRuns(user = null, limit = 100) {
+    const reqId = generateRequestId('run_list');
+    await this.dse.authorizeAction(user, 'process:read', null, reqId);
+    return this.se.listRuns(user, limit);
+  }
+
+  async getRunDetails(runId, user = null) {
+    const reqId = generateRequestId('run_get');
+    await this.dse.authorizeAction(user, 'process:read', { runId }, reqId);
+    return this.se.getRunDetails(runId, user, reqId);
+  }
+
+  async stopRun(runId, user = null, req = null) {
+    const reqId = generateRequestId('run_stop');
+    await this.dse.authorizeAction(user, 'process:create', { runId }, reqId);
+    const run = await this.se.stopRun(runId, user, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'run:stop',
+      resource_type: 'scheduled_run',
+      resource_id: runId,
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { state: run.state },
+    }, reqId).catch(() => {});
+    return run;
+  }
+
+  async listRunArtifacts(runId, user = null) {
+    const reqId = generateRequestId('run_artifacts');
+    await this.dse.authorizeAction(user, 'process:read', { runId }, reqId);
+    return this.se.listRunArtifacts(runId, user);
+  }
+
+  async sendRunArtifactViaBluetooth(runId, filename, mac, user = null, req = null) {
+    const reqId = generateRequestId('run_art_send');
+    await this.dse.authorizeAction(user, 'bluetooth:connect', { runId, filename, mac }, reqId);
+    const result = await this.se.sendRunArtifactViaBluetooth(runId, filename, mac, user, reqId);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'run:artifact_send',
+      resource_type: 'run_artifact',
+      resource_id: `${runId}/${filename}`,
+      status: result.success ? 'SUCCESS' : 'FAILURE',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { runId, filename, mac, error: result.error },
+    }, reqId).catch(() => {});
+    return result;
+  }
+
+  async deleteRunArtifact(runId, filename, user = null, req = null) {
+    const reqId = generateRequestId('run_art_del');
+    await this.dse.authorizeAction(user, 'process:create', { runId, filename }, reqId);
+    const result = this.se.deleteRunArtifact(runId, filename, user);
+    await this.dse.recordAuditEvent({
+      user,
+      action: 'run:artifact_delete',
+      resource_type: 'run_artifact',
+      resource_id: `${runId}/${filename}`,
+      status: 'SUCCESS',
+      ip_address: req?.ip || 'unknown',
+      request_id: reqId,
+      details: { runId, filename },
+    }, reqId).catch(() => {});
     return result;
   }
 }

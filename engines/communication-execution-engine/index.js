@@ -29,6 +29,8 @@ const init = async (schedulingEngine = null, databaseSecurityEngine = null) => {
     securityAdapter.setEngine(databaseSecurityEngine);
   }
 
+  streamService.bindRunEvents();
+
   ceeLogger.info('Communication & Execution Engine initialized.');
 
   return {

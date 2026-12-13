@@ -35,6 +35,38 @@ const errorHandler = (err, req, res, next) => {
     return sendError(res, err.message, err.code, err.details, err.statusCode);
   }
 
+  // Honor structured domain errors with explicit HTTP status or well-known codes
+  if (err && typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600) {
+    return sendError(
+      res,
+      err.message || 'Request failed',
+      err.code || ERROR_CODES.INTERNAL_ERROR,
+      err.details || null,
+      err.statusCode
+    );
+  }
+
+  if (err && typeof err.code === 'string') {
+    if (err.code === 'BT_NOT_AVAILABLE' || err.code === 'BT_TIMEOUT' || err.code === 'SUPERVISOR_UNAVAILABLE') {
+      return sendError(
+        res,
+        err.message || 'Required hardware service is unavailable',
+        err.code,
+        err.details || null,
+        HTTP_STATUS.SERVICE_UNAVAILABLE
+      );
+    }
+    if (err.code === 'EACCES' || err.code === 'EPERM' || err.code === 'EROFS') {
+      return sendError(
+        res,
+        err.message || 'Filesystem permission error occurred',
+        ERROR_CODES.INTERNAL_ERROR,
+        process.env.NODE_ENV === 'production' ? null : { errno: err.code, path: err.path || null },
+        HTTP_STATUS.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
+
   // Handle Express / Body-Parser JSON syntax errors
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return sendError(

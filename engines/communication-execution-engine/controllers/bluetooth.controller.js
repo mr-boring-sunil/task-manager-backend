@@ -232,6 +232,15 @@ const getReceivedFiles = async (req, res, next) => {
   }
 };
 
+const getTransfers = async (req, res, next) => {
+  try {
+    const transfers = await processOrchestrator.getBluetoothTransfers(req.user);
+    return sendSuccess(res, { transfers, count: transfers.length }, 'Bluetooth transfer history retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
 /**
  * GET /api/v1/bluetooth/transfers/pending
  * Returns list of incoming file transfer requests waiting for accept/reject.
@@ -335,6 +344,7 @@ module.exports = {
   setDiscoverable,
   sendFile,
   getReceivedFiles,
+  getTransfers,
   getPendingTransfers,
   acceptTransfer,
   rejectTransfer,

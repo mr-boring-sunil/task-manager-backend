@@ -46,6 +46,7 @@ router.post('/discoverable', authorize('bluetooth.connect'), verifyCsrf, mutatio
 router.post('/devices/:mac/send-file', authorize('bluetooth.connect'), verifyCsrf, mutationRateLimiter, ctrl.sendFile);
 router.get('/files/browse', authorize('bluetooth.read'), ctrl.browseFiles);
 router.get('/transfers/inbox', authorize('bluetooth.read'), ctrl.getReceivedFiles);
+router.get('/transfers/history', authorize('bluetooth.read'), ctrl.getTransfers);
 router.get('/transfers/pending', authorize('bluetooth.read'), ctrl.getPendingTransfers);
 router.post('/transfers/pending/:id/accept', authorize('bluetooth.connect'), verifyCsrf, mutationRateLimiter, ctrl.acceptTransfer);
 router.post('/transfers/pending/:id/reject', authorize('bluetooth.connect'), verifyCsrf, mutationRateLimiter, ctrl.rejectTransfer);

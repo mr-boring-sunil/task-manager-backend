@@ -8,6 +8,7 @@ const processManager = require('../managers/process.manager');
 const systemMonitor = require('../monitoring/system.monitor');
 const bluetoothManager = require('../managers/bluetooth.manager');
 const fileManager = require('../managers/file.manager');
+const runManager = require('../managers/run.manager');
 const { seLogger } = require('../../../shared/logger/engineLogger');
 
 class SchedulingEngineInterface {
@@ -157,6 +158,10 @@ class SchedulingEngineInterface {
     return bluetoothManager.getReceivedFiles();
   }
 
+  getBluetoothTransfers(limit = 50) {
+    return bluetoothManager.getTransfers(limit);
+  }
+
   getPendingBluetoothTransfers() {
     return bluetoothManager.getPendingTransfers();
   }
@@ -203,6 +208,52 @@ class SchedulingEngineInterface {
   async unzipFile(targetPath, customDestDir) {
     seLogger.info('unzipFile invoked', { targetPath, customDestDir });
     return fileManager.unzipFile(targetPath, customDestDir);
+  }
+
+  // ─── Scheduled Script Runs ───────────────────────────────────────────────────
+
+  async getSchedulerStatus() {
+    return runManager.getSchedulerStatus();
+  }
+
+  async createRun(options) {
+    seLogger.info('createRun invoked', { filePath: options.filePath, policy: options.policy });
+    return runManager.createRun(options);
+  }
+
+  listRuns(user, limit) {
+    return runManager.listRuns(user, limit);
+  }
+
+  async getRunDetails(runId, user) {
+    return runManager.getRunDetails(runId, user);
+  }
+
+  async stopRun(runId, user) {
+    seLogger.info('stopRun invoked', { runId });
+    return runManager.stopRun(runId, user);
+  }
+
+  listRunArtifacts(runId, user) {
+    return runManager.listArtifacts(runId, user);
+  }
+
+  async sendRunArtifactViaBluetooth(runId, filename, mac, user) {
+    seLogger.info('sendRunArtifactViaBluetooth invoked', { runId, filename, mac });
+    return runManager.sendArtifactViaBluetooth(runId, filename, mac, user);
+  }
+
+  deleteRunArtifact(runId, filename, user) {
+    seLogger.info('deleteRunArtifact invoked', { runId, filename });
+    return runManager.deleteArtifact(runId, filename, user);
+  }
+
+  onRunEvent(listener) {
+    return runManager.onRunEvent(listener);
+  }
+
+  async reconcileActiveRuns() {
+    return runManager.reconcileActiveRuns();
   }
 }
 

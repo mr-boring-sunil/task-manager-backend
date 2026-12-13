@@ -6,11 +6,42 @@
 
 const schedulingInterface = require('./interface/scheduling.interface');
 const systemMonitor = require('./monitoring/system.monitor');
+const runManager = require('./managers/run.manager');
+const bluetoothCollector = require('./collectors/bluetooth.collector');
 const { seLogger } = require('../../shared/logger/engineLogger');
 
-const init = async () => {
+const init = async (stores = null) => {
+  if (stores) {
+    const runStore = stores.runStore || (typeof stores.upsertRunArtifact === 'function' ? {
+      createRun: (d) => stores.createRun(d),
+      getRunById: (id) => stores.getRunById(id),
+      listRunsByOwner: (u, l) => stores.listRunsByOwner(u, l),
+      listActiveRuns: () => stores.listActiveRuns(),
+      updateRun: (id, p) => stores.updateRun(id, p),
+      upsertArtifact: (d) => stores.upsertRunArtifact(d),
+      getArtifact: (r, f) => stores.getRunArtifact(r, f),
+      listArtifacts: (r) => stores.listRunArtifacts(r),
+      markArtifactSent: (r, f, m) => stores.markRunArtifactSent(r, f, m),
+      markArtifactDeleted: (r, f) => stores.markRunArtifactDeleted(r, f),
+    } : stores);
+
+    const transferStore = stores.transferStore || (typeof stores.getBluetoothTransferById === 'function' ? {
+      upsertTransfer: (d) => stores.upsertBluetoothTransfer(d),
+      getById: (id) => stores.getBluetoothTransferById(id),
+      getLatestByPath: (p) => stores.getLatestBluetoothTransferByPath(p),
+      listTransfers: (l) => stores.listBluetoothTransfers(l),
+    } : stores);
+
+    runManager.setStores({ runStore, transferStore });
+    bluetoothCollector.setTransferStore(transferStore);
+  }
   if (process.env.NODE_ENV !== 'test') {
     systemMonitor.startHistorySampler(1000);
+  }
+  if (stores) {
+    await runManager.reconcileActiveRuns().catch((err) => {
+      seLogger.warn(`[SE] Active run reconciliation warning: ${err.message}`);
+    });
   }
   seLogger.info('Scheduling Engine initialized');
   return schedulingInterface;
@@ -18,6 +49,7 @@ const init = async () => {
 
 const stopHistorySampler = () => {
   systemMonitor.stopHistorySampler();
+  runManager.stopPollingLoop();
 };
 
 module.exports = {
@@ -54,6 +86,7 @@ module.exports = {
   setBluetoothDiscoverable: (enabled) => schedulingInterface.setBluetoothDiscoverable(enabled),
   sendBluetoothFile: (mac, filePath) => schedulingInterface.sendBluetoothFile(mac, filePath),
   getBluetoothReceivedFiles: () => schedulingInterface.getBluetoothReceivedFiles(),
+  getBluetoothTransfers: (limit) => schedulingInterface.getBluetoothTransfers(limit),
   getPendingBluetoothTransfers: () => schedulingInterface.getPendingBluetoothTransfers(),
   acceptBluetoothTransfer: (id) => schedulingInterface.acceptBluetoothTransfer(id),
   rejectBluetoothTransfer: (id) => schedulingInterface.rejectBluetoothTransfer(id),
@@ -64,4 +97,16 @@ module.exports = {
   deleteFile: (targetPath) => schedulingInterface.deleteFile(targetPath),
   zipFile: (targetPath, customZipName) => schedulingInterface.zipFile(targetPath, customZipName),
   unzipFile: (targetPath, customDestDir) => schedulingInterface.unzipFile(targetPath, customDestDir),
+  // Runs
+  getSchedulerStatus: () => schedulingInterface.getSchedulerStatus(),
+  createRun: (options) => schedulingInterface.createRun(options),
+  listRuns: (user, limit) => schedulingInterface.listRuns(user, limit),
+  getRunDetails: (runId, user) => schedulingInterface.getRunDetails(runId, user),
+  stopRun: (runId, user) => schedulingInterface.stopRun(runId, user),
+  listRunArtifacts: (runId, user) => schedulingInterface.listRunArtifacts(runId, user),
+  sendRunArtifactViaBluetooth: (runId, filename, mac, user) =>
+    schedulingInterface.sendRunArtifactViaBluetooth(runId, filename, mac, user),
+  deleteRunArtifact: (runId, filename, user) => schedulingInterface.deleteRunArtifact(runId, filename, user),
+  onRunEvent: (listener) => schedulingInterface.onRunEvent(listener),
+  reconcileActiveRuns: () => schedulingInterface.reconcileActiveRuns(),
 };

@@ -186,6 +186,10 @@ class SchedulingAdapter {
     }, requestId);
   }
 
+  getBluetoothTransfers(limit = 50) {
+    return typeof this.se.getBluetoothTransfers === 'function' ? this.se.getBluetoothTransfers(limit) : [];
+  }
+
   getPendingBluetoothTransfers(requestId = null) {
     return this.se.getPendingBluetoothTransfers();
   }
@@ -240,6 +244,54 @@ class SchedulingAdapter {
     return interactionLogger.execute('CEE', 'SE', 'unzipFile', async () => {
       return this.se.unzipFile(targetPath, customDestDir);
     }, requestId);
+  }
+
+  // ─── Scheduled Script Runs ───────────────────────────────────────────────────
+
+  async getSchedulerStatus(requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getSchedulerStatus', async () => {
+      return this.se.getSchedulerStatus();
+    }, requestId);
+  }
+
+  async createRun(options, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'createRun', async () => {
+      return this.se.createRun(options);
+    }, requestId);
+  }
+
+  listRuns(user, limit = 100) {
+    return this.se.listRuns(user, limit);
+  }
+
+  async getRunDetails(runId, user, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getRunDetails', async () => {
+      return this.se.getRunDetails(runId, user);
+    }, requestId);
+  }
+
+  async stopRun(runId, user, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'stopRun', async () => {
+      return this.se.stopRun(runId, user);
+    }, requestId);
+  }
+
+  listRunArtifacts(runId, user) {
+    return this.se.listRunArtifacts(runId, user);
+  }
+
+  async sendRunArtifactViaBluetooth(runId, filename, mac, user, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'sendRunArtifactViaBluetooth', async () => {
+      return this.se.sendRunArtifactViaBluetooth(runId, filename, mac, user);
+    }, requestId);
+  }
+
+  deleteRunArtifact(runId, filename, user) {
+    return this.se.deleteRunArtifact(runId, filename, user);
+  }
+
+  onRunEvent(listener) {
+    return typeof this.se.onRunEvent === 'function' ? this.se.onRunEvent(listener) : () => {};
   }
 }
 

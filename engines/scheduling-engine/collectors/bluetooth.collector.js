@@ -14,7 +14,11 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const fileManager = require('../managers/file.manager');
+const serverConfig = require('../../../config/server.config');
 const { seLogger } = require('../../../shared/logger/engineLogger');
+const { ServiceUnavailableError } = require('../../../shared/errors/AppError');
+
+const SUPPORTED_SCRIPT_EXTENSIONS = new Set(['.py', '.sh']);
 
 const MAC_REGEX = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -38,7 +42,9 @@ function validateMac(mac) {
 function runBluetoothctl(args, timeoutMs = DEFAULT_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'linux') {
-      return reject(Object.assign(new Error('Bluetooth adapter not available on this host OS'), { code: 'BT_NOT_AVAILABLE' }));
+      const err = new ServiceUnavailableError('Bluetooth adapter not available on this host OS');
+      err.code = 'BT_NOT_AVAILABLE';
+      return reject(err);
     }
 
     let stdout = '';
@@ -52,7 +58,9 @@ function runBluetoothctl(args, timeoutMs = DEFAULT_TIMEOUT_MS) {
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
-      reject(Object.assign(new Error('bluetoothctl command timed out'), { code: 'BT_TIMEOUT' }));
+      const err = new ServiceUnavailableError('bluetoothctl command timed out');
+      err.code = 'BT_TIMEOUT';
+      reject(err);
     }, timeoutMs);
 
     child.stdout.on('data', (data) => { stdout += data.toString(); });
@@ -67,9 +75,13 @@ function runBluetoothctl(args, timeoutMs = DEFAULT_TIMEOUT_MS) {
     child.on('error', (err) => {
       clearTimeout(timer);
       if (err.code === 'ENOENT') {
-        reject(Object.assign(new Error('bluetoothctl not found. Install bluez: sudo apt install bluez'), { code: 'BT_NOT_AVAILABLE' }));
+        const unavailableErr = new ServiceUnavailableError('bluetoothctl not found. Install bluez: sudo apt install bluez');
+        unavailableErr.code = 'BT_NOT_AVAILABLE';
+        reject(unavailableErr);
       } else {
-        reject(Object.assign(err, { code: 'BT_SPAWN_ERROR' }));
+        const spawnErr = new ServiceUnavailableError(err.message || 'Bluetooth CLI execution failed');
+        spawnErr.code = 'BT_SPAWN_ERROR';
+        reject(spawnErr);
       }
     });
   });
@@ -152,6 +164,7 @@ class BluetoothCollector {
     this._agentProcess = null;
     this._agentRestartTimer = null;
     this._autoAccept = false;
+    this._transferStore = null;
 
     if (process.platform === 'linux') {
       this._ensureObexServiceAndProfile().then(() => {
@@ -160,6 +173,20 @@ class BluetoothCollector {
         seLogger.warn(`[BT Collector] Setup OBEX error: ${err.message}`);
         this._startObexAgent();
       });
+    }
+  }
+
+  setTransferStore(store) {
+    this._transferStore = store;
+  }
+
+  _persistTransfer(record) {
+    if (this._transferStore && typeof this._transferStore.upsertTransfer === 'function') {
+      try {
+        this._transferStore.upsertTransfer(record);
+      } catch (err) {
+        seLogger.warn(`[BT Collector] Failed persisting transfer ${record.id}: ${err.message}`);
+      }
     }
   }
 
@@ -204,6 +231,7 @@ class BluetoothCollector {
     const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
     const env = {
       ...process.env,
+      BLUETOOTH_INBOX_DIR: serverConfig.runs.inboxDir,
       XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${uid}`,
       DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=/run/user/${uid}/bus`,
     };
@@ -257,11 +285,43 @@ class BluetoothCollector {
         `[BT Collector] Incoming Bluetooth transfer: "${msg.data.name}" (${msg.data.size} bytes) from ${msg.data.deviceName} (${msg.data.deviceMac})`
       );
       this._pendingTransfers.set(msg.data.id, msg.data);
+      this._persistTransfer({
+        id: msg.data.id,
+        transferPath: msg.data.transferPath,
+        name: msg.data.name,
+        filePath: msg.data.targetPath,
+        size: msg.data.size || 0,
+        type: msg.data.type,
+        deviceMac: msg.data.deviceMac,
+        deviceName: msg.data.deviceName,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
 
       if (this._autoAccept) {
         seLogger.info(`[BT Collector] Auto-accepting transfer ${msg.data.id}`);
         this.acceptTransfer(msg.data.id);
       }
+    } else if (msg.type === 'TRANSFER_COMPLETED' && msg.id) {
+      this._pendingTransfers.delete(msg.id);
+      this._persistTransfer({
+        id: msg.id,
+        name: msg.name,
+        filePath: msg.path,
+        size: msg.size,
+        deviceMac: msg.deviceMac,
+        deviceName: msg.deviceName,
+        status: 'completed',
+        completedAt: new Date().toISOString(),
+      });
+    } else if (msg.type === 'TRANSFER_FAILED' && msg.id) {
+      this._pendingTransfers.delete(msg.id);
+      this._persistTransfer({
+        id: msg.id,
+        status: 'failed',
+        error: msg.error || 'Transfer failed',
+        completedAt: new Date().toISOString(),
+      });
     } else if (
       msg.type === 'TRANSFER_TIMEOUT' ||
       msg.type === 'DECISION_APPLIED' ||
@@ -269,6 +329,13 @@ class BluetoothCollector {
     ) {
       if (msg.id) {
         this._pendingTransfers.delete(msg.id);
+        if (msg.type === 'TRANSFER_TIMEOUT') {
+          this._persistTransfer({
+            id: msg.id,
+            status: 'timed_out',
+            completedAt: new Date().toISOString(),
+          });
+        }
       }
     }
   }
@@ -304,6 +371,12 @@ class BluetoothCollector {
       }
     }
     this._pendingTransfers.delete(id);
+    this._persistTransfer({
+      id,
+      name: item.name,
+      filePath: item.targetPath,
+      status: 'accepted',
+    });
     return { success: true, id, name: item.name };
   }
 
@@ -324,6 +397,15 @@ class BluetoothCollector {
       } catch (_) {}
     }
     this._pendingTransfers.delete(id);
+    if (item) {
+      this._persistTransfer({
+        id,
+        name: item.name,
+        filePath: item.targetPath,
+        status: 'rejected',
+        completedAt: new Date().toISOString(),
+      });
+    }
     return { success: true, id, name: item?.name };
   }
 
@@ -388,7 +470,9 @@ class BluetoothCollector {
    */
   async scanDevices(durationSec = DEFAULT_SCAN_DURATION_SEC) {
     if (process.platform !== 'linux') {
-      throw Object.assign(new Error('Bluetooth adapter not available on this host OS'), { code: 'BT_NOT_AVAILABLE' });
+      const err = new ServiceUnavailableError('Bluetooth adapter not available on this host OS');
+      err.code = 'BT_NOT_AVAILABLE';
+      throw err;
     }
 
     const bounded = Math.max(5, Math.min(20, durationSec));
@@ -405,9 +489,13 @@ class BluetoothCollector {
 
       child.on('error', (err) => {
         if (err.code === 'ENOENT') {
-          reject(Object.assign(new Error('bluetoothctl not found. Install bluez: sudo apt install bluez'), { code: 'BT_NOT_AVAILABLE' }));
+          const unavailableErr = new ServiceUnavailableError('bluetoothctl not found. Install bluez: sudo apt install bluez');
+          unavailableErr.code = 'BT_NOT_AVAILABLE';
+          reject(unavailableErr);
         } else {
-          reject(Object.assign(err, { code: 'BT_SPAWN_ERROR' }));
+          const spawnErr = new ServiceUnavailableError(err.message || 'Bluetooth CLI execution failed');
+          spawnErr.code = 'BT_SPAWN_ERROR';
+          reject(spawnErr);
         }
       });
 
@@ -669,20 +757,33 @@ class BluetoothCollector {
    * @param {string} mac
    * @param {string} filePath - Absolute path to file on the Pi
    */
-  async sendFile(mac, filePath) {
+  async sendFile(mac, filePath, options = {}) {
     const safeMac = validateMac(mac);
     if (!filePath || typeof filePath !== 'string' || /[\0\r\n]/.test(filePath)) {
       return { success: false, mac: safeMac, error: 'Invalid file path' };
     }
 
     let safeTarget;
-    try {
-      safeTarget = fileManager.validateAccessibleFile(filePath);
-    } catch (err) {
-      if (err.statusCode === 403) {
-        throw err;
+    if (options && options.trustedRunArtifact) {
+      try {
+        const resolved = path.resolve(filePath);
+        const lstat = fs.lstatSync(resolved);
+        if (lstat.isSymbolicLink() || !lstat.isFile()) {
+          return { success: false, mac: safeMac, error: 'Target artifact must be a regular file' };
+        }
+        safeTarget = { path: fs.realpathSync(resolved), size: lstat.size };
+      } catch (err) {
+        return { success: false, mac: safeMac, error: err.message };
       }
-      return { success: false, mac: safeMac, error: err.message };
+    } else {
+      try {
+        safeTarget = fileManager.validateAccessibleFile(filePath);
+      } catch (err) {
+        if (err.statusCode === 403) {
+          throw err;
+        }
+        return { success: false, mac: safeMac, error: err.message };
+      }
     }
 
     if (process.platform !== 'linux') {
@@ -825,43 +926,118 @@ class BluetoothCollector {
     });
   }
 
+  getTransfers(limit = 50) {
+    if (this._transferStore && typeof this._transferStore.listTransfers === 'function') {
+      return this._transferStore.listTransfers(limit);
+    }
+    return [];
+  }
+
   /**
-   * List files received into the Pi's Bluetooth inbox / Downloads folder.
+   * List files received into the Pi's configured Bluetooth inbox and legacy Downloads folder.
    */
   getReceivedFiles() {
-    const dirs = [
+    const inboxDir = path.resolve(serverConfig.runs.inboxDir);
+    const dirs = Array.from(new Set([
+      inboxDir,
       path.join(os.homedir(), 'bluetooth-inbox'),
       path.join(os.homedir(), 'Downloads'),
       path.join(os.homedir(), '.cache', 'obexd'),
-    ];
+    ]));
+
+    const transfers =
+      this._transferStore && typeof this._transferStore.listTransfers === 'function'
+        ? this._transferStore.listTransfers(100)
+        : [];
+    const transferByPath = new Map();
+    for (const tr of transfers) {
+      if (tr.filePath && !transferByPath.has(path.resolve(tr.filePath))) {
+        transferByPath.set(path.resolve(tr.filePath), tr);
+      }
+    }
+
     const files = [];
+    const seenPaths = new Set();
+    const realConfiguredInbox = fs.existsSync(inboxDir) ? fs.realpathSync(inboxDir) : inboxDir;
+
     for (const dir of dirs) {
       try {
         if (!fs.existsSync(dir)) continue;
-        for (const name of fs.readdirSync(dir)) {
-          const full = path.join(dir, name);
-          const stat = fs.statSync(full);
-          if (stat.isFile()) {
-            files.push({
-              name,
-              path: full,
-              size: stat.size,
-              modifiedAt: stat.mtime.toISOString(),
-            });
+        const realDir = fs.realpathSync(dir);
+        const isConfiguredInbox = realDir === realConfiguredInbox;
+
+        for (const name of fs.readdirSync(realDir)) {
+          const full = path.join(realDir, name);
+          let lstat;
+          try {
+            lstat = fs.lstatSync(full);
+          } catch (_) {
+            continue;
           }
+          if (lstat.isSymbolicLink()) continue;
+          if (!lstat.isFile()) continue;
+
+          const resolvedFull = fs.realpathSync(full);
+          if (seenPaths.has(resolvedFull)) continue;
+          seenPaths.add(resolvedFull);
+
+          const ext = path.extname(name).toLowerCase();
+          const isSupportedScript = SUPPORTED_SCRIPT_EXTENSIONS.has(ext);
+          const matchedTransfer = transferByPath.get(resolvedFull) || null;
+          const transferStatus = matchedTransfer ? matchedTransfer.status : null;
+          const eligibleForRun =
+            isConfiguredInbox &&
+            isSupportedScript &&
+            (!transferStatus || transferStatus === 'completed');
+
+          files.push({
+            name,
+            path: resolvedFull,
+            size: lstat.size,
+            modifiedAt: lstat.mtime.toISOString(),
+            inConfiguredInbox: isConfiguredInbox,
+            isSupportedScript,
+            eligibleForRun,
+            transferId: matchedTransfer ? matchedTransfer.id : null,
+            transferStatus,
+            deviceMac: matchedTransfer ? matchedTransfer.deviceMac : null,
+            deviceName: matchedTransfer ? matchedTransfer.deviceName : null,
+          });
         }
       } catch (_) {}
     }
-    const seen = new Set();
-    const deduped = [];
-    for (const f of files) {
-      const key = `${f.name}:${f.size}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        deduped.push(f);
-      }
+
+    // Ensure completed transfers inside configured inbox are included even if directory scan missed them
+    for (const tr of transfers) {
+      if (tr.status !== 'completed' || !tr.filePath) continue;
+      try {
+        const lstat = fs.lstatSync(tr.filePath);
+        if (lstat.isSymbolicLink() || !lstat.isFile()) continue;
+        const resolvedFull = fs.realpathSync(tr.filePath);
+        if (seenPaths.has(resolvedFull)) continue;
+        const isConfiguredInbox =
+          resolvedFull.startsWith(realConfiguredInbox + path.sep) ||
+          path.dirname(resolvedFull) === realConfiguredInbox;
+        if (!isConfiguredInbox) continue;
+        seenPaths.add(resolvedFull);
+        const isSupportedScript = SUPPORTED_SCRIPT_EXTENSIONS.has(path.extname(tr.name).toLowerCase());
+        files.push({
+          name: tr.name,
+          path: resolvedFull,
+          size: lstat.size,
+          modifiedAt: lstat.mtime.toISOString(),
+          inConfiguredInbox: true,
+          isSupportedScript,
+          eligibleForRun: isSupportedScript,
+          transferId: tr.id,
+          transferStatus: tr.status,
+          deviceMac: tr.deviceMac || null,
+          deviceName: tr.deviceName || null,
+        });
+      } catch (_) {}
     }
-    return deduped.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 20);
+
+    return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)).slice(0, 50);
   }
 
   /**

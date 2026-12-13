@@ -11,6 +11,8 @@ const authorizationService = require('../services/authorization.service');
 const sessionService = require('../services/session.service');
 const auditService = require('../audit/audit.service');
 const bluetoothService = require('../services/bluetooth.service');
+const runRepository = require('../database/repositories/run.repository');
+const bluetoothTransferRepository = require('../database/repositories/bluetoothTransfer.repository');
 const { dseLogger } = require('../../../shared/logger/engineLogger');
 
 class DatabaseSecurityEngineInterface {
@@ -213,6 +215,64 @@ class DatabaseSecurityEngineInterface {
    */
   getBluetoothConnections(filters = {}) {
     return bluetoothService.getBluetoothConnections(filters);
+  }
+
+  // ─── Runs, Artifacts & Bluetooth Transfers ───────────────────────────────────
+
+  upsertBluetoothTransfer(data) {
+    return bluetoothTransferRepository.upsertTransfer(data);
+  }
+
+  getBluetoothTransferById(id) {
+    return bluetoothTransferRepository.getById(id);
+  }
+
+  getLatestBluetoothTransferByPath(filePath) {
+    return bluetoothTransferRepository.getLatestByPath(filePath);
+  }
+
+  listBluetoothTransfers(limit = 50) {
+    return bluetoothTransferRepository.listTransfers(limit);
+  }
+
+  createRun(data) {
+    return runRepository.createRun(data);
+  }
+
+  getRunById(id) {
+    return runRepository.getRunById(id);
+  }
+
+  listRunsByOwner(ownerUsername, limit = 100) {
+    return runRepository.listRunsByOwner(ownerUsername, limit);
+  }
+
+  listActiveRuns() {
+    return runRepository.listActiveRuns();
+  }
+
+  updateRun(id, patch) {
+    return runRepository.updateRun(id, patch);
+  }
+
+  upsertRunArtifact(data) {
+    return runRepository.upsertArtifact(data);
+  }
+
+  getRunArtifact(runId, filename) {
+    return runRepository.getArtifact(runId, filename);
+  }
+
+  listRunArtifacts(runId) {
+    return runRepository.listArtifacts(runId);
+  }
+
+  markRunArtifactSent(runId, filename, meta) {
+    return runRepository.markArtifactSent(runId, filename, meta);
+  }
+
+  markRunArtifactDeleted(runId, filename) {
+    return runRepository.markArtifactDeleted(runId, filename);
   }
 }
 

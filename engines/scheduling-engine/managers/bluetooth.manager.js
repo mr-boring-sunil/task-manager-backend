@@ -136,8 +136,8 @@ class BluetoothManager {
    * @param {string} mac
    * @param {string} filePath
    */
-  async sendFile(mac, filePath) {
-    return bluetoothCollector.sendFile(mac, filePath);
+  async sendFile(mac, filePath, options = {}) {
+    return bluetoothCollector.sendFile(mac, filePath, options);
   }
 
   /**
@@ -145,6 +145,10 @@ class BluetoothManager {
    */
   getReceivedFiles() {
     return bluetoothCollector.getReceivedFiles();
+  }
+
+  getTransfers(limit = 50) {
+    return bluetoothCollector.getTransfers(limit);
   }
 
   /**

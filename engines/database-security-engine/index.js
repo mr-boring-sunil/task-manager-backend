@@ -60,4 +60,19 @@ module.exports = {
   // Bluetooth
   recordBluetoothEvent: (event) => securityInterface.recordBluetoothEvent(event),
   getBluetoothConnections: (filters) => securityInterface.getBluetoothConnections(filters),
+  upsertBluetoothTransfer: (data) => securityInterface.upsertBluetoothTransfer(data),
+  getBluetoothTransferById: (id) => securityInterface.getBluetoothTransferById(id),
+  getLatestBluetoothTransferByPath: (filePath) => securityInterface.getLatestBluetoothTransferByPath(filePath),
+  listBluetoothTransfers: (limit) => securityInterface.listBluetoothTransfers(limit),
+  // Runs & Artifacts
+  createRun: (data) => securityInterface.createRun(data),
+  getRunById: (id) => securityInterface.getRunById(id),
+  listRunsByOwner: (ownerUsername, limit) => securityInterface.listRunsByOwner(ownerUsername, limit),
+  listActiveRuns: () => securityInterface.listActiveRuns(),
+  updateRun: (id, patch) => securityInterface.updateRun(id, patch),
+  upsertRunArtifact: (data) => securityInterface.upsertRunArtifact(data),
+  getRunArtifact: (runId, filename) => securityInterface.getRunArtifact(runId, filename),
+  listRunArtifacts: (runId) => securityInterface.listRunArtifacts(runId),
+  markRunArtifactSent: (runId, filename, meta) => securityInterface.markRunArtifactSent(runId, filename, meta),
+  markRunArtifactDeleted: (runId, filename) => securityInterface.markRunArtifactDeleted(runId, filename),
 };

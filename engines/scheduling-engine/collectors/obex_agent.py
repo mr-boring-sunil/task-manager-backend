@@ -15,7 +15,7 @@ import dbus.mainloop.glib
 from gi.repository import GLib
 
 AGENT_PATH = "/org/bluez/obex/task_manager_agent"
-INBOX_DIR = os.path.expanduser("~/bluetooth-inbox")
+INBOX_DIR = os.path.expanduser(os.environ.get("BLUETOOTH_INBOX_DIR", "~/bluetooth-inbox"))
 REQUEST_TIMEOUT_SEC = 60
 
 class ObexAgent(dbus.service.Object):
@@ -23,11 +23,59 @@ class ObexAgent(dbus.service.Object):
         super().__init__(bus, path)
         self.bus = bus
         self.pending = {}
+        self.active_transfers = {}
         self.req_counter = 0
         try:
             self.sys_bus = dbus.SystemBus()
         except Exception:
             self.sys_bus = None
+        try:
+            self.bus.add_signal_receiver(
+                self._on_transfer_properties_changed,
+                signal_name="PropertiesChanged",
+                dbus_interface="org.freedesktop.DBus.Properties",
+                arg0="org.bluez.obex.Transfer1",
+                path_keyword="obj_path",
+            )
+        except Exception as e:
+            sys.stderr.write(f"[OBEX Agent] Could not watch Transfer1 PropertiesChanged: {e}\n")
+            sys.stderr.flush()
+
+    def _on_transfer_properties_changed(self, interface, changed, invalidated, obj_path=None):
+        if not obj_path:
+            return
+        tpath = str(obj_path)
+        meta = self.active_transfers.get(tpath)
+        if not meta:
+            return
+        status = str(changed.get("Status", "")).lower()
+        if status == "complete":
+            self.active_transfers.pop(tpath, None)
+            target = meta.get("targetPath")
+            size = meta.get("size", 0)
+            try:
+                if target and os.path.isfile(target):
+                    size = os.path.getsize(target)
+            except Exception:
+                pass
+            sys.stdout.write(json.dumps({
+                "type": "TRANSFER_COMPLETED",
+                "id": meta["id"],
+                "path": target,
+                "name": meta.get("name"),
+                "size": size,
+                "deviceMac": meta.get("deviceMac"),
+                "deviceName": meta.get("deviceName"),
+            }) + "\n")
+            sys.stdout.flush()
+        elif status == "error":
+            self.active_transfers.pop(tpath, None)
+            sys.stdout.write(json.dumps({
+                "type": "TRANSFER_FAILED",
+                "id": meta["id"],
+                "error": "OBEX transfer failed before completion",
+            }) + "\n")
+            sys.stdout.flush()
 
     def _get_device_name(self, mac):
         """Lookup friendly device name from BlueZ system bus if available."""
@@ -136,6 +184,14 @@ class ObexAgent(dbus.service.Object):
         if decision == "accept":
             target = custom_target_path or data["targetPath"]
             try:
+                self.active_transfers[str(data["transferPath"])] = {
+                    "id": req_id,
+                    "targetPath": target,
+                    "name": data.get("name"),
+                    "size": data.get("size", 0),
+                    "deviceMac": data.get("deviceMac"),
+                    "deviceName": data.get("deviceName"),
+                }
                 ret_cb(target)
                 sys.stdout.write(json.dumps({"type": "DECISION_APPLIED", "id": req_id, "decision": "accept", "path": target}) + "\n")
                 sys.stdout.flush()

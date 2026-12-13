@@ -81,6 +81,40 @@ class MigrationRunner {
       dseLogger.debug(`Migration ${migration3Name} already applied.`);
     }
 
+    // 5. Apply 004_runs_and_transfers migration if not yet applied
+    const migration4Name = '004_runs_and_transfers';
+    const existing4 = checkStmt.get(migration4Name);
+
+    if (!existing4) {
+      const migration4Path = path.resolve(__dirname, '004_runs_and_transfers.sql');
+      if (fs.existsSync(migration4Path)) {
+        const migration4Sql = fs.readFileSync(migration4Path, 'utf8');
+        dbConn.exec(migration4Sql);
+        const recordStmt4 = dbConn.prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)');
+        recordStmt4.run(migration4Name, new Date().toISOString());
+        dseLogger.info(`Applied migration: ${migration4Name}`);
+      }
+    } else {
+      dseLogger.debug(`Migration ${migration4Name} already applied.`);
+    }
+
+    // 6. Apply 005_run_targets migration if not yet applied
+    const migration5Name = '005_run_targets';
+    const existing5 = checkStmt.get(migration5Name);
+
+    if (!existing5) {
+      const migration5Path = path.resolve(__dirname, '005_run_targets.sql');
+      if (fs.existsSync(migration5Path)) {
+        const migration5Sql = fs.readFileSync(migration5Path, 'utf8');
+        dbConn.exec(migration5Sql);
+        const recordStmt5 = dbConn.prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)');
+        recordStmt5.run(migration5Name, new Date().toISOString());
+        dseLogger.info(`Applied migration: ${migration5Name}`);
+      }
+    } else {
+      dseLogger.debug(`Migration ${migration5Name} already applied.`);
+    }
+
     return true;
   }
 }

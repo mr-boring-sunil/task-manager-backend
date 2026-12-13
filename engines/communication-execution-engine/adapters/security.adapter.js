@@ -76,6 +76,54 @@ class SecurityAdapter {
       return this.dse.recordBluetoothEvent(event);
     }, requestId);
   }
+
+  getBluetoothTransferById(id) {
+    return typeof this.dse.getBluetoothTransferById === 'function' ? this.dse.getBluetoothTransferById(id) : null;
+  }
+
+  listBluetoothTransfers(limit = 50) {
+    return typeof this.dse.listBluetoothTransfers === 'function' ? this.dse.listBluetoothTransfers(limit) : [];
+  }
+
+  createRun(data) {
+    return this.dse.createRun(data);
+  }
+
+  getRunById(id) {
+    return this.dse.getRunById(id);
+  }
+
+  listRunsByOwner(ownerUsername, limit = 100) {
+    return this.dse.listRunsByOwner(ownerUsername, limit);
+  }
+
+  listActiveRuns() {
+    return this.dse.listActiveRuns();
+  }
+
+  updateRun(id, patch) {
+    return this.dse.updateRun(id, patch);
+  }
+
+  upsertRunArtifact(data) {
+    return this.dse.upsertRunArtifact(data);
+  }
+
+  getRunArtifact(runId, filename) {
+    return this.dse.getRunArtifact(runId, filename);
+  }
+
+  listRunArtifacts(runId) {
+    return this.dse.listRunArtifacts(runId);
+  }
+
+  markRunArtifactSent(runId, filename, meta) {
+    return this.dse.markRunArtifactSent(runId, filename, meta);
+  }
+
+  markRunArtifactDeleted(runId, filename) {
+    return this.dse.markRunArtifactDeleted(runId, filename);
+  }
 }
 
 module.exports = new SecurityAdapter();

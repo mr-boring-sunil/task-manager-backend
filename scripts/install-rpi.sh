@@ -73,9 +73,14 @@ if [[ -f "${BACKEND_DIR}/engines/database-security-engine/adapters/pam-helper/pa
 fi
 
 # 5. Bluetooth & OBEX File Transfer Setup
-echo -e "${BLUE}[5/7] Configuring Bluetooth & OBEX services...${NC}"
+echo -e "${BLUE}[5/8] Configuring Bluetooth & OBEX services...${NC}"
 chmod +x "${SCRIPT_DIR}/setup-bluetooth.sh" || true
 bash "${SCRIPT_DIR}/setup-bluetooth.sh" "${CURRENT_USER}"
+
+# 6. Native sched_ext & Privileged Local Supervisor Setup
+echo -e "${BLUE}[6/8] Configuring sched_ext supervisor daemon and unprivileged runner...${NC}"
+chmod +x "${SCRIPT_DIR}/setup-sched-ext.sh" || true
+bash "${SCRIPT_DIR}/setup-sched-ext.sh" "${CURRENT_USER}"
 
 # Optional Avahi mDNS discovery registration
 if [[ -d /etc/avahi/services ]] && [[ -f "${BACKEND_DIR}/config/avahi/taskmanager.service" ]]; then
@@ -84,20 +89,20 @@ if [[ -d /etc/avahi/services ]] && [[ -f "${BACKEND_DIR}/config/avahi/taskmanage
   echo -e "${GREEN}      Registered Avahi mDNS service (/etc/avahi/services/taskmanager.service)${NC}"
 fi
 
-# 6. Backend NPM Dependencies
-echo -e "${BLUE}[6/7] Installing backend dependencies...${NC}"
+# 7. Backend NPM Dependencies
+echo -e "${BLUE}[7/8] Installing backend dependencies...${NC}"
 npm --prefix "${BACKEND_DIR}" install --omit=dev
 
-# 7. Systemd Service Installation
-echo -e "${BLUE}[7/7] Installing systemd background service (my-node-app.service)...${NC}"
+# 8. Systemd Service Installation
+echo -e "${BLUE}[8/8] Installing systemd background service (my-node-app.service)...${NC}"
 NODE_BIN="$(command -v node)"
 
 sudo tee /etc/systemd/system/my-node-app.service > /dev/null << EOF
 [Unit]
 Description=Raspberry Pi Task Manager Application
 Documentation=https://github.com/mr-boring-sunil/task-manager-backend
-After=network.target bluetooth.service
-Wants=bluetooth.service
+After=network.target bluetooth.service taskmgr-scxd.service
+Wants=bluetooth.service taskmgr-scxd.service
 
 [Service]
 Type=simple

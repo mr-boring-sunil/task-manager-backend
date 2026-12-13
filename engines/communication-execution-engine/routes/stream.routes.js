@@ -20,6 +20,11 @@ router.get('/processes', authenticateStream, authorize('process.read'), (req, re
   streamController.streamProcesses(req, res);
 });
 
+// GET /api/v1/stream/runs - Real-time owner-scoped scheduled runs SSE stream
+router.get('/runs', authenticateStream, authorize('process.read'), (req, res) => {
+  streamController.streamRuns(req, res);
+});
+
 // GET /api/v1/stream/status - SSE stream status
 router.get('/status', authenticate, authorize('system.read'), (req, res) => {
   streamController.getStatus(req, res);

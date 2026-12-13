@@ -10,6 +10,7 @@ const { getAllowedCorsOrigin } = require('../../../config/cors.config');
 const securityAdapter = require('../adapters/security.adapter');
 const metricsService = require('./metrics.service');
 const processService = require('./process.service');
+const schedulingAdapter = require('../adapters/scheduling.adapter');
 const { ceeLogger } = require('../../../shared/logger/engineLogger');
 
 class StreamService {
@@ -27,13 +28,49 @@ class StreamService {
         intervalMs: serverConfig.stream.defaultIntervalMs,
         isPolling: false,
       },
+      runs: {
+        clients: new Set(),
+        intervalTimer: null,
+        intervalMs: serverConfig.stream.defaultIntervalMs,
+        isPolling: false,
+      },
     };
 
+    this._unsubscribeRuns = null;
     this.heartbeatTimer = null;
     this.clientIdCounter = 1;
 
     // Start global heartbeat timer
     this.startHeartbeat();
+  }
+
+  bindRunEvents() {
+    if (this._unsubscribeRuns) return;
+    if (typeof schedulingAdapter.onRunEvent === 'function') {
+      this._unsubscribeRuns = schedulingAdapter.onRunEvent((eventType, run) => {
+        this.broadcastRunEvent(eventType, run);
+      });
+    }
+  }
+
+  broadcastRunEvent(eventType, run) {
+    const channel = this.channels.runs;
+    if (!channel || channel.clients.size === 0 || !run) return;
+    for (const client of Array.from(channel.clients)) {
+      if (!this.isClientSessionValid(client)) {
+        this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+        this.removeClient('runs', client);
+        continue;
+      }
+      if (
+        client.user &&
+        client.user.username &&
+        run.ownerUsername &&
+        client.user.username.toLowerCase() === run.ownerUsername.toLowerCase()
+      ) {
+        this.sendToClient(client, eventType, { run });
+      }
+    }
   }
 
   /**
@@ -251,6 +288,12 @@ class StreamService {
           client.user || null
         );
         this.sendToClient(client, 'processes', data);
+      } else if (channelName === 'runs') {
+        this.bindRunEvents();
+        const runs = client.user && client.user.username
+          ? schedulingAdapter.listRuns(client.user, 100)
+          : [];
+        this.sendToClient(client, 'runs', { runs, count: runs.length });
       }
     } catch (err) {
       this.sendToClient(client, 'error', { message: err.message });
@@ -287,6 +330,22 @@ class StreamService {
             const payload = this.formatProcessesForClient(result, client.user);
             if (client.res && !client.res.writableEnded) {
               this.sendToClient(client, 'processes', payload);
+            } else {
+              this.removeClient(channelName, client);
+            }
+          }
+        } else if (channelName === 'runs') {
+          for (const client of Array.from(channel.clients)) {
+            if (!this.isClientSessionValid(client)) {
+              this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+              this.removeClient(channelName, client);
+              continue;
+            }
+            const runs = client.user && client.user.username
+              ? schedulingAdapter.listRuns(client.user, 100)
+              : [];
+            if (client.res && !client.res.writableEnded) {
+              this.sendToClient(client, 'runs', { runs, count: runs.length });
             } else {
               this.removeClient(channelName, client);
             }
@@ -400,8 +459,10 @@ class StreamService {
     return {
       metricsClientsCount: this.channels.metrics.clients.size,
       processesClientsCount: this.channels.processes.clients.size,
+      runsClientsCount: this.channels.runs.clients.size,
       metricsIntervalMs: this.channels.metrics.intervalMs,
       processesIntervalMs: this.channels.processes.intervalMs,
+      runsIntervalMs: this.channels.runs.intervalMs,
     };
   }
 

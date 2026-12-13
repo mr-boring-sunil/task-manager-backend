@@ -19,6 +19,11 @@ class StreamController {
     streamService.registerClient('processes', req, res, requestedInterval);
   }
 
+  streamRuns(req, res) {
+    const requestedInterval = req.query.interval ? parseInt(req.query.interval, 10) : null;
+    streamService.registerClient('runs', req, res, requestedInterval);
+  }
+
   getStatus(req, res) {
     const status = streamService.getStatus();
     return sendSuccess(res, status, 'Stream service status retrieved', HTTP_STATUS.OK);

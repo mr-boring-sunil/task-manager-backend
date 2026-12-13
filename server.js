@@ -25,8 +25,8 @@ const startServer = async () => {
     // Step 1: Initialise Database & Security Engine (DSE)
     await dse.init();
 
-    // Step 2: Initialise Scheduling Engine (SE)
-    await se.init();
+    // Step 2: Initialise Scheduling Engine (SE) with DSE persistence stores
+    await se.init(dse.interface);
 
     // Step 3: Initialise Communication & Execution Engine (CEE) with SE & DSE injected
     await cee.init(se.interface, dse.interface);
