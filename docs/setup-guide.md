@@ -24,10 +24,17 @@ chmod +x scripts/install-rpi.sh
 ```
 
 The script automatically:
-1. Installs system dependencies (`python3`, `libpam0g`, `procps`, `coreutils`).
+1. Installs system dependencies (`python3`, `python3-dbus`, `python3-gi`, `libpam0g`, `procps`, `coreutils`, `curl`, `bluez`, `bluez-obexd`).
 2. Adds the current user to Linux group `shadow` (needed for PAM password verification of multi-user accounts).
 3. Configures `/etc/pam.d/task-manager`.
-4. Installs and starts `/etc/systemd/system/my-node-app.service` on port `5000`.
+4. Configures Bluetooth & OBEX file transfers via `scripts/setup-bluetooth.sh` (enables `loginctl` user lingering, starts user `obex.service`, creates `~/bluetooth-inbox`, configures `/etc/sudoers.d/task-manager-bluetooth`, and registers `00001105` OBEX Object Push).
+5. Registers Avahi mDNS discovery (`/etc/avahi/services/taskmanager.service`) when Avahi is installed.
+6. Installs and starts `/etc/systemd/system/my-node-app.service` on port `5000` with user D-Bus environment variables.
+
+> **Tip:** To configure or repair only Bluetooth & OBEX on an already-installed Raspberry Pi, run:
+> ```bash
+> bash backend/scripts/setup-bluetooth.sh
+> ```
 
 ---
 

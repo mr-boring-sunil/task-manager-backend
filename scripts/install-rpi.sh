@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Raspberry Pi Task Manager — Universal Automated Host Installer
-# Configures Linux PAM authentication, shadow permissions, systemd service,
-# and runtime dependencies on any Raspberry Pi OS, Debian, or Ubuntu SBC.
+# Configures Linux PAM authentication, shadow permissions, Bluetooth & OBEX
+# file transfers, systemd service, and runtime dependencies on Raspberry Pi OS,
+# Debian, or Ubuntu SBCs.
 # ==============================================================================
 
 set -euo pipefail
@@ -24,19 +25,20 @@ if [[ "$(uname -s)" != "Linux" ]]; then
 fi
 
 CURRENT_USER="${SUDO_USER:-$(whoami)}"
+USER_UID="$(id -u "${CURRENT_USER}")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-echo -e "${GREEN}[1/6] Running for user: ${CURRENT_USER}${NC}"
+echo -e "${GREEN}[1/7] Running for user: ${CURRENT_USER} (UID ${USER_UID})${NC}"
 echo -e "${GREEN}      Backend directory: ${BACKEND_DIR}${NC}"
 
 # 2. Package Dependencies
-echo -e "${BLUE}[2/6] Verifying system packages (python3, libpam0g, procps, coreutils)...${NC}"
+echo -e "${BLUE}[2/7] Verifying system packages (python3, libpam0g, procps, coreutils, curl)...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y python3 libpam0g procps coreutils
+sudo apt-get install -y python3 libpam0g procps coreutils curl
 
 # 3. Node.js Version Check
-echo -e "${BLUE}[3/6] Checking Node.js installation...${NC}"
+echo -e "${BLUE}[3/7] Checking Node.js installation...${NC}"
 if ! command -v node > /dev/null 2>&1; then
   echo -e "${YELLOW}Node.js not found. Installing Node.js 20 LTS via NodeSource...${NC}"
   curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
@@ -49,7 +51,7 @@ echo -e "${GREEN}      Node.js version: ${NODE_VERSION}${NC}"
 # 4. Shadow Group Configuration for PAM Password Checking
 # Non-root accounts require membership in group 'shadow' (GID 42) to invoke
 # /sbin/unix_chkpwd and verify other system users without running as root.
-echo -e "${BLUE}[4/6] Configuring PAM permissions and shadow group membership...${NC}"
+echo -e "${BLUE}[4/7] Configuring PAM permissions and shadow group membership...${NC}"
 if ! groups "${CURRENT_USER}" | grep -q '\bshadow\b'; then
   sudo usermod -aG shadow "${CURRENT_USER}"
   echo -e "${GREEN}      Added ${CURRENT_USER} to group 'shadow'${NC}"
@@ -66,19 +68,36 @@ EOF
 sudo chmod 644 /etc/pam.d/task-manager
 echo -e "${GREEN}      Created /etc/pam.d/task-manager${NC}"
 
-# 5. Backend NPM Dependencies
-echo -e "${BLUE}[5/6] Installing backend dependencies...${NC}"
+if [[ -f "${BACKEND_DIR}/engines/database-security-engine/adapters/pam-helper/pam_authenticator.py" ]]; then
+  chmod +x "${BACKEND_DIR}/engines/database-security-engine/adapters/pam-helper/pam_authenticator.py" || true
+fi
+
+# 5. Bluetooth & OBEX File Transfer Setup
+echo -e "${BLUE}[5/7] Configuring Bluetooth & OBEX services...${NC}"
+chmod +x "${SCRIPT_DIR}/setup-bluetooth.sh" || true
+bash "${SCRIPT_DIR}/setup-bluetooth.sh" "${CURRENT_USER}"
+
+# Optional Avahi mDNS discovery registration
+if [[ -d /etc/avahi/services ]] && [[ -f "${BACKEND_DIR}/config/avahi/taskmanager.service" ]]; then
+  sudo cp "${BACKEND_DIR}/config/avahi/taskmanager.service" /etc/avahi/services/taskmanager.service
+  sudo systemctl restart avahi-daemon || true
+  echo -e "${GREEN}      Registered Avahi mDNS service (/etc/avahi/services/taskmanager.service)${NC}"
+fi
+
+# 6. Backend NPM Dependencies
+echo -e "${BLUE}[6/7] Installing backend dependencies...${NC}"
 npm --prefix "${BACKEND_DIR}" install --omit=dev
 
-# 6. Systemd Service Installation
-echo -e "${BLUE}[6/6] Installing systemd background service (my-node-app.service)...${NC}"
-NODE_BIN="$(which node)"
+# 7. Systemd Service Installation
+echo -e "${BLUE}[7/7] Installing systemd background service (my-node-app.service)...${NC}"
+NODE_BIN="$(command -v node)"
 
 sudo tee /etc/systemd/system/my-node-app.service > /dev/null << EOF
 [Unit]
 Description=Raspberry Pi Task Manager Application
 Documentation=https://github.com/mr-boring-sunil/task-manager-backend
-After=network.target
+After=network.target bluetooth.service
+Wants=bluetooth.service
 
 [Service]
 Type=simple
@@ -98,6 +117,8 @@ RestartSec=5
 
 Environment=NODE_ENV=production
 Environment=PORT=5000
+Environment=XDG_RUNTIME_DIR=/run/user/${USER_UID}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${USER_UID}/bus
 
 [Install]
 WantedBy=multi-user.target
