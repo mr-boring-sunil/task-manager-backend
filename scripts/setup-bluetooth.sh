@@ -34,13 +34,19 @@ DBUS_ADDR="unix:path=${RUNTIME_DIR}/bus"
 
 echo -e "${BLUE}[BT 1/5] Installing Bluetooth, OBEX, and Python D-Bus packages...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y bluez bluez-obexd python3-dbus python3-gi
+sudo apt-get install -y bluez bluez-obexd dbus-user-session python3-dbus python3-gi
 
 echo -e "${BLUE}[BT 2/5] Enabling Bluetooth system service and unblocking radio...${NC}"
+if getent group bluetooth > /dev/null 2>&1; then
+  if ! groups "${TARGET_USER}" | grep -q '\bbluetooth\b'; then
+    sudo usermod -aG bluetooth "${TARGET_USER}" || true
+  fi
+fi
 if command -v rfkill > /dev/null 2>&1; then
   sudo rfkill unblock bluetooth || true
 fi
 sudo systemctl enable --now bluetooth || true
+sudo bluetoothctl power on > /dev/null 2>&1 || true
 
 echo -e "${BLUE}[BT 3/5] Enabling systemd user lingering for '${TARGET_USER}' (UID ${USER_UID})...${NC}"
 sudo loginctl enable-linger "${TARGET_USER}"
@@ -88,6 +94,7 @@ rm -f "${TMP_SUDOERS}"
 # Restart bluetooth after obexd is running to ensure 00001105 (OBEX Object Push) is registered
 sudo systemctl restart bluetooth || true
 sleep 1
+sudo bluetoothctl power on > /dev/null 2>&1 || true
 
 if bluetoothctl show 2>/dev/null | grep -qi "00001105"; then
   echo -e "${GREEN}[BT OK] OBEX Object Push (00001105) registered on adapter.${NC}"

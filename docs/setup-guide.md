@@ -24,7 +24,7 @@ chmod +x scripts/install-rpi.sh
 ```
 
 The script automatically:
-1. Installs system dependencies (`python3`, `python3-dbus`, `python3-gi`, `libpam0g`, `procps`, `coreutils`, `curl`, `bluez`, `bluez-obexd`).
+1. Installs system dependencies (`python3`, `python3-dbus`, `python3-gi`, `dbus-user-session`, `libpam0g`, `procps`, `coreutils`, `curl`, `avahi-daemon`, `build-essential`, `bluez`, `bluez-obexd`).
 2. Adds the current user to Linux group `shadow` (needed for PAM password verification of multi-user accounts).
 3. Configures `/etc/pam.d/task-manager`.
 4. Configures Bluetooth & OBEX file transfers via `scripts/setup-bluetooth.sh` (enables `loginctl` user lingering, starts user `obex.service`, creates `~/bluetooth-inbox`, configures `/etc/sudoers.d/task-manager-bluetooth`, and registers `00001105` OBEX Object Push).

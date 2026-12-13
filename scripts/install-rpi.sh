@@ -33,9 +33,9 @@ echo -e "${GREEN}[1/7] Running for user: ${CURRENT_USER} (UID ${USER_UID})${NC}"
 echo -e "${GREEN}      Backend directory: ${BACKEND_DIR}${NC}"
 
 # 2. Package Dependencies
-echo -e "${BLUE}[2/7] Verifying system packages (python3, libpam0g, procps, coreutils, curl)...${NC}"
+echo -e "${BLUE}[2/7] Verifying system packages (python3, libpam0g, procps, coreutils, curl, avahi-daemon, build-essential)...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y python3 libpam0g procps coreutils curl
+sudo apt-get install -y python3 libpam0g procps coreutils curl avahi-daemon build-essential
 
 # 3. Node.js Version Check
 echo -e "${BLUE}[3/7] Checking Node.js installation...${NC}"
