@@ -101,6 +101,22 @@ describe('Bluetooth-to-Process Runs REST API End-to-End', () => {
     expect(Array.isArray(res.body.data.processes)).toBe(true);
   });
 
+  test.each(['rejects', 'returns null'])('scheduler readiness degrades when the probe %s', async (failure) => {
+    scxdClient.setMockTransport({
+      getReadiness: async () => {
+        if (failure === 'rejects') throw new Error('Probe failed');
+        return null;
+      },
+    });
+    const res = await request(app)
+      .get('/api/v1/runs/scheduler-status')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .expect(200);
+    expect(res.body.data.policies).toHaveLength(5);
+    expect(res.body.data.policies.filter((p) => p.available).map((p) => p.id)).toEqual(['linux-default']);
+    expect(res.body.data.reason).toBe('Scheduler readiness could not be verified.');
+  });
+
   test('scheduler readiness reports Linux Default available and custom policies unavailable with reason', async () => {
     const res = await request(app)
       .get('/api/v1/runs/scheduler-status')

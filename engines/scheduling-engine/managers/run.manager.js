@@ -184,9 +184,34 @@ class RunManager {
   }
 
   async getSchedulerStatus() {
-    const readiness = await scxdClient.getReadiness();
+    let readiness;
+    try {
+      readiness = await scxdClient.getReadiness();
+      if (typeof readiness?.schedExtAvailable !== 'boolean') {
+        throw new Error('Invalid scheduler readiness response');
+      }
+    } catch (err) {
+      seLogger.warn(`[RunManager] Scheduler readiness probe failed: ${err.message}`);
+      readiness = {
+        schedExtAvailable: false,
+        supervisorConnected: false,
+        schedExtAttached: false,
+        tracepointsAvailable: false,
+        btfAvailable: false,
+        cgroupV2Available: false,
+        kernelVersion: os.release(),
+        arch: os.arch(),
+        reason: 'Scheduler readiness could not be verified.',
+      };
+    }
+    const launchAvailable = Boolean(
+      readiness.supervisorConnected || readiness.schedExtAvailable || scxdClient.isLocalLauncherAllowed()
+    );
+    const launchUnavailableReason = launchAvailable ? null : 'The run supervisor is unavailable.';
     return {
       ...readiness,
+      launchAvailable,
+      launchUnavailableReason,
       defaultPolicy: 'linux-default',
       executables: this.getRegisteredExecutables(),
       policies: RUN_POLICIES.map((p) => ({
@@ -195,9 +220,11 @@ class RunManager {
         origin: p.origin,
         originLabel: p.originLabel,
         description: p.description,
-        available: p.id === 'linux-default' || Boolean(readiness.schedExtAvailable),
+        available: p.id === 'linux-default' ? launchAvailable : readiness.schedExtAvailable,
         unavailableReason:
-          p.id === 'linux-default' || readiness.schedExtAvailable ? null : readiness.reason,
+          p.id === 'linux-default'
+            ? launchUnavailableReason
+            : readiness.schedExtAvailable ? null : readiness.reason,
       })),
     };
   }

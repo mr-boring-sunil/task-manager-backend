@@ -169,7 +169,7 @@ class ScxdClient {
     };
   }
 
-  _isLocalLauncherAllowed() {
+  isLocalLauncherAllowed() {
     if (process.env.NODE_ENV === 'production') {
       return false;
     }
@@ -239,7 +239,7 @@ class ScxdClient {
         };
       }
 
-      if (!this._isLocalLauncherAllowed()) {
+      if (!this.isLocalLauncherAllowed()) {
         const err = new Error(
           `Isolated supervisor daemon (taskmgr-scxd) is unavailable at ${socketPath}; cannot execute workload safely`
         );
@@ -247,7 +247,7 @@ class ScxdClient {
         err.statusCode = 503;
         throw err;
       }
-    } else if (!this._isLocalLauncherAllowed()) {
+    } else if (!this.isLocalLauncherAllowed()) {
       const err = new Error(
         'Isolated supervisor daemon (taskmgr-scxd) is required in this environment and is unavailable on this host'
       );
