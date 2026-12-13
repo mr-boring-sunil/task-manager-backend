@@ -772,12 +772,15 @@ class BluetoothCollector {
           });
         }
         // Specific error messages for clear user guidance
-        else if (/Unable to find service record/i.test(stdout)) {
+        else if (
+          /Unable to find service record/i.test(stdout) ||
+          (!fileSent && /Failed to connect/i.test(stdout))
+        ) {
           finish({
             success: false,
             mac: safeMac,
             error:
-              'Target device did not advertise a Bluetooth File Transfer (OBEX) service. On Windows PCs, open "Receive a file" in Bluetooth Settings first. On Android phones, ensure Bluetooth is active and screen unlocked.',
+              'Target device is not accepting Bluetooth File Transfers (OBEX Object Push service unavailable). On Windows PCs, open Bluetooth -> "Receive a file" first. On Android phones, ensure Bluetooth is active and screen unlocked.',
           });
         } else if (/Host is down|Page Timeout/i.test(stdout)) {
           finish({
