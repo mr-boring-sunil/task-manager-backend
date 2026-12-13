@@ -81,9 +81,7 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.BLUETOOTH_READ,
     PERMISSIONS.BLUETOOTH_CONNECT,
     PERMISSIONS.STORAGE_READ,
-    PERMISSIONS.STORAGE_WRITE,
-    PERMISSIONS.STORAGE_DELETE,
-    // Standard User CANNOT: process.create, process.terminate, process.pause, process.resume, process.priority, user.manage, role.manage, bluetooth.pair, bluetooth.admin
+    // Standard User CANNOT: process.create, process.terminate, process.pause, process.resume, process.priority, user.manage, role.manage, bluetooth.pair, bluetooth.admin, storage.write, storage.delete
   ],
   // Legacy / read-only viewer role
   viewer: [

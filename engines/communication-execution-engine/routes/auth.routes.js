@@ -7,10 +7,11 @@
 const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/auth.controller');
-const { authenticate } = require('../middleware/auth.middleware');
+const { authenticate, optionalAuthenticate, verifyCsrf } = require('../middleware/auth.middleware');
+const { loginRateLimiter } = require('../middleware/rate-limit.middleware');
 
 // POST /api/v1/auth/login - Authenticate Linux user and create session
-router.post('/login', (req, res, next) => {
+router.post('/login', loginRateLimiter, (req, res, next) => {
   authController.login(req, res, next);
 });
 
@@ -24,8 +25,13 @@ router.get('/me', authenticate, (req, res, next) => {
   authController.getMe(req, res, next);
 });
 
+// POST /api/v1/auth/stream-ticket - Issue short-lived single-use SSE ticket
+router.post('/stream-ticket', authenticate, verifyCsrf, (req, res, next) => {
+  authController.createStreamTicket(req, res, next);
+});
+
 // POST /api/v1/auth/logout - Revoke session and clear cookies
-router.post('/logout', (req, res, next) => {
+router.post('/logout', optionalAuthenticate, verifyCsrf, (req, res, next) => {
   authController.logout(req, res, next);
 });
 

@@ -16,6 +16,16 @@ class SessionService {
   constructor() {
     // Configurable session lifetime (defaults to 3600 seconds / 1 hour)
     this.sessionLifetimeSeconds = parseInt(process.env.SESSION_EXPIRATION_SECONDS, 10) || 3600;
+    this.streamTicketTtlMs = 30 * 1000;
+    this.streamTickets = new Map();
+
+    const cleanupTimer = setInterval(() => {
+      this.cleanupExpiredSessions();
+      this.cleanupExpiredStreamTickets();
+    }, 10 * 60 * 1000);
+    if (cleanupTimer.unref) {
+      cleanupTimer.unref();
+    }
   }
 
   /**
@@ -123,6 +133,125 @@ class SessionService {
   }
 
   /**
+   * Check whether a persisted session ID is still active (not expired or revoked)
+   * @param {string} sessionId
+   * @returns {boolean}
+   */
+  isSessionActive(sessionId) {
+    if (!sessionId || typeof sessionId !== 'string') return false;
+    try {
+      const session = sessionRepo.findById(sessionId);
+      if (!session || session.is_revoked === 1) return false;
+      return new Date(session.expires_at).getTime() > Date.now();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /**
+   * Resolve session ID from raw token without throwing
+   * @param {string} rawToken
+   * @returns {string|null}
+   */
+  getSessionIdByToken(rawToken) {
+    if (!rawToken || typeof rawToken !== 'string') return null;
+    try {
+      const session = sessionRepo.findByTokenHash(this.hashToken(rawToken));
+      return session ? session.id : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * Issue a short-lived, single-use SSE stream ticket bound to an authenticated user
+   * @param {object} user
+   * @returns {{ ticket: string, expiresIn: number }}
+   */
+  createStreamTicket(user) {
+    if (!user || !user.username) {
+      throw new UnauthorizedError('Authenticated user required for stream ticket', ERROR_CODES.UNAUTHORIZED);
+    }
+
+    this.cleanupExpiredStreamTickets();
+
+    const rawTicket = crypto.randomBytes(32).toString('hex');
+    const ticketHash = this.hashToken(rawTicket);
+    const expiresAtMs = Date.now() + this.streamTicketTtlMs;
+
+    this.streamTickets.set(ticketHash, {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      authMethod: user.authMethod,
+      expiresAt: user.expiresAt || null,
+      ticketExpiresAtMs: expiresAtMs,
+    });
+
+    return {
+      ticket: rawTicket,
+      expiresIn: Math.floor(this.streamTicketTtlMs / 1000),
+    };
+  }
+
+  /**
+   * Consume a single-use SSE stream ticket
+   * @param {string} rawTicket
+   * @returns {object}
+   */
+  consumeStreamTicket(rawTicket) {
+    if (!rawTicket || typeof rawTicket !== 'string' || !/^[0-9a-f]{64}$/i.test(rawTicket.trim())) {
+      throw new UnauthorizedError('Invalid or missing stream ticket', ERROR_CODES.UNAUTHORIZED);
+    }
+
+    const ticketHash = this.hashToken(rawTicket.trim());
+    const entry = this.streamTickets.get(ticketHash);
+    this.streamTickets.delete(ticketHash); // Single-use
+
+    if (!entry || entry.ticketExpiresAtMs <= Date.now()) {
+      throw new UnauthorizedError('Stream ticket is invalid or expired', ERROR_CODES.UNAUTHORIZED);
+    }
+
+    if (entry.authMethod === 'session' && !this.isSessionActive(entry.id)) {
+      throw new UnauthorizedError('Session has expired or been revoked', ERROR_CODES.UNAUTHORIZED);
+    }
+
+    return {
+      id: entry.id,
+      username: entry.username,
+      role: entry.role,
+      authMethod: entry.authMethod,
+      authSource: 'ticket',
+      expiresAt: entry.expiresAt,
+    };
+  }
+
+  /**
+   * Revoke any outstanding stream tickets belonging to a session ID
+   * @param {string} sessionId
+   */
+  revokeTicketsForSession(sessionId) {
+    if (!sessionId) return;
+    for (const [hash, entry] of this.streamTickets.entries()) {
+      if (entry.id === sessionId) {
+        this.streamTickets.delete(hash);
+      }
+    }
+  }
+
+  /**
+   * Purge expired stream tickets from memory
+   */
+  cleanupExpiredStreamTickets() {
+    const now = Date.now();
+    for (const [hash, entry] of this.streamTickets.entries()) {
+      if (entry.ticketExpiresAtMs <= now) {
+        this.streamTickets.delete(hash);
+      }
+    }
+  }
+
+  /**
    * Revoke an active session (logout)
    * @param {string} rawToken
    */
@@ -133,6 +262,7 @@ class SessionService {
       const session = sessionRepo.findByTokenHash(tokenHash);
       if (session) {
         sessionRepo.revokeById(session.id);
+        this.revokeTicketsForSession(session.id);
         dseLogger.info(`[DSE] Session ${session.id} revoked for user '${session.username}'`);
         return true;
       }

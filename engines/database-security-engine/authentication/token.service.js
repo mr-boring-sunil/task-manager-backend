@@ -98,6 +98,11 @@ class TokenService {
     }
 
     try {
+      const header = JSON.parse(this.base64UrlDecode(headerEncoded));
+      if (!header || header.alg !== 'HS256') {
+        throw new UnauthorizedError('Unsupported token algorithm');
+      }
+
       const payload = JSON.parse(this.base64UrlDecode(payloadEncoded));
       const now = Math.floor(Date.now() / 1000);
 
@@ -113,33 +118,40 @@ class TokenService {
   }
 
   /**
-   * Validate API key or Bearer token from incoming request
+   * Constant-time API key comparison
+   */
+  isValidApiKey(providedKey) {
+    if (!providedKey || typeof providedKey !== 'string' || !securityConfig.apiKey) {
+      return false;
+    }
+    const providedHash = crypto.createHash('sha256').update(providedKey).digest();
+    const expectedHash = crypto.createHash('sha256').update(securityConfig.apiKey).digest();
+    return crypto.timingSafeEqual(providedHash, expectedHash);
+  }
+
+  /**
+   * Validate API key or Bearer token from incoming request headers (never URL query strings)
    * @param {object} req
    */
   authenticateRequest(req) {
-    const authHeader = req.headers ? req.headers.authorization : null;
+    const authHeader = req.headers ? (req.headers.authorization || req.headers.Authorization) : null;
     const apiKeyHeader = req.headers ? req.headers['x-api-key'] : null;
-    const queryApiKey = req.query ? (req.query.apiKey || req.query.api_key) : null;
-    const queryToken = req.query ? (req.query.token || req.query.sessionToken) : null;
 
     let token = null;
-    if (apiKeyHeader) {
-      token = apiKeyHeader;
-    } else if (queryApiKey) {
-      token = queryApiKey;
-    } else if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.substring(7);
-    } else if (queryToken) {
-      token = queryToken;
+    if (apiKeyHeader && typeof apiKeyHeader === 'string') {
+      token = apiKeyHeader.trim();
+    } else if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice(7).trim();
     }
 
     // 1. Check API Key matching configured API_KEY
-    if (token && token === securityConfig.apiKey) {
+    if (token && this.isValidApiKey(token)) {
       return {
         id: 'api-key-user',
         username: 'api-key-client',
         role: 'admin',
         authMethod: 'apiKey',
+        authSource: 'header',
       };
     }
 
@@ -152,6 +164,7 @@ class TokenService {
           username: payload.username,
           role: payload.role || 'standard',
           authMethod: 'token',
+          authSource: 'header',
         };
       } catch (err) {
         throw new UnauthorizedError(`Authentication failed: ${err.message}`);
@@ -165,6 +178,7 @@ class TokenService {
         username: 'pi-developer',
         role: 'admin',
         authMethod: 'devFallback',
+        authSource: 'devFallback',
         isDevFallback: true,
       };
     }

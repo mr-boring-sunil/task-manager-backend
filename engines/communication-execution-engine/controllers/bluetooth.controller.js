@@ -182,7 +182,10 @@ const trustDevice = async (req, res, next) => {
  */
 const setDiscoverable = async (req, res, next) => {
   try {
-    const enabled = Boolean(req.body && req.body.discoverable);
+    if (!req.body || typeof req.body.discoverable !== 'boolean') {
+      return sendError(res, 'discoverable must be a boolean', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    }
+    const enabled = req.body.discoverable;
     const state = await processOrchestrator.setBluetoothDiscoverable(enabled, req.user, req);
     return sendSuccess(res, state, `Bluetooth discoverable mode ${enabled ? 'enabled' : 'disabled'}`);
   } catch (err) {
@@ -248,8 +251,8 @@ const getPendingTransfers = async (req, res, next) => {
 const acceptTransfer = async (req, res, next) => {
   try {
     const id = String(req.params.id || '').trim();
-    if (!id) {
-      return sendError(res, 'Transfer ID is required', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    if (!id || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+      return sendError(res, 'Invalid transfer ID format', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
     }
     const result = await processOrchestrator.acceptBluetoothTransfer(id, req.user, req);
     return sendSuccess(res, result, result.success ? 'Transfer accepted' : (result.error || 'Failed to accept transfer'));
@@ -264,8 +267,8 @@ const acceptTransfer = async (req, res, next) => {
 const rejectTransfer = async (req, res, next) => {
   try {
     const id = String(req.params.id || '').trim();
-    if (!id) {
-      return sendError(res, 'Transfer ID is required', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    if (!id || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+      return sendError(res, 'Invalid transfer ID format', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
     }
     const result = await processOrchestrator.rejectBluetoothTransfer(id, req.user, req);
     return sendSuccess(res, result, 'Transfer rejected');
@@ -292,7 +295,10 @@ const getAutoAccept = async (req, res, next) => {
  */
 const setAutoAccept = async (req, res, next) => {
   try {
-    const enabled = Boolean(req.body && req.body.autoAccept);
+    if (!req.body || typeof req.body.autoAccept !== 'boolean') {
+      return sendError(res, 'autoAccept must be a boolean', 'VALIDATION_ERROR', null, HTTP_STATUS.UNPROCESSABLE_ENTITY);
+    }
+    const enabled = req.body.autoAccept;
     const autoAccept = await processOrchestrator.setBluetoothAutoAccept(enabled, req.user, req);
     return sendSuccess(res, { autoAccept }, `Auto-accept mode ${autoAccept ? 'enabled' : 'disabled'}`);
   } catch (err) {

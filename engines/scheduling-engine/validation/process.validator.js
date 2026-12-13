@@ -33,7 +33,11 @@ class ProcessValidator {
    * @returns {number}
    */
   validatePid(rawPid) {
-    const pid = parseInt(rawPid, 10);
+    const trimmed = typeof rawPid === 'string' ? rawPid.trim() : String(rawPid ?? '').trim();
+    if (!/^\d+$/.test(trimmed)) {
+      throw new ValidationError('Process ID must be a positive integer', { pid: rawPid });
+    }
+    const pid = parseInt(trimmed, 10);
     if (Number.isNaN(pid) || !Number.isInteger(pid) || pid <= 0) {
       throw new ValidationError('Process ID must be a positive integer', { pid: rawPid });
     }

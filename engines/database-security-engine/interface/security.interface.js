@@ -8,6 +8,7 @@ const tokenService = require('../authentication/token.service');
 const userService = require('../services/user.service');
 const authenticationService = require('../services/authentication.service');
 const authorizationService = require('../services/authorization.service');
+const sessionService = require('../services/session.service');
 const auditService = require('../audit/audit.service');
 const bluetoothService = require('../services/bluetooth.service');
 const { dseLogger } = require('../../../shared/logger/engineLogger');
@@ -72,13 +73,16 @@ class DatabaseSecurityEngineInterface {
       // Check session cookie first
       const cookieHeader = credentialsOrReq.headers ? credentialsOrReq.headers.cookie : null;
       let sessionToken = null;
+      let authSource = null;
 
       if (credentialsOrReq.cookies && credentialsOrReq.cookies.taskmgr_session) {
         sessionToken = credentialsOrReq.cookies.taskmgr_session;
+        authSource = 'cookie';
       } else if (cookieHeader) {
         const match = cookieHeader.match(/(?:^|;\s*)taskmgr_session=([^;]+)/);
         if (match) {
           sessionToken = decodeURIComponent(match[1]);
+          authSource = 'cookie';
         }
       }
 
@@ -89,20 +93,11 @@ class DatabaseSecurityEngineInterface {
           const bearer = authHeader.slice(7).trim();
           if (bearer.length === 64 && /^[0-9a-f]+$/i.test(bearer)) {
             sessionToken = bearer;
+            authSource = 'header';
           }
         } else if (credentialsOrReq.headers['x-session-token']) {
           sessionToken = credentialsOrReq.headers['x-session-token'];
-        }
-      }
-
-      // Also support session token via URL query parameter (critical for EventSource SSE streams)
-      if (!sessionToken && credentialsOrReq.query) {
-        const queryToken = credentialsOrReq.query.token || credentialsOrReq.query.sessionToken;
-        if (queryToken && typeof queryToken === 'string') {
-          const cleanToken = queryToken.trim();
-          if (cleanToken.length === 64 && /^[0-9a-f]+$/i.test(cleanToken)) {
-            sessionToken = cleanToken;
-          }
+          authSource = 'header';
         }
       }
 
@@ -114,7 +109,9 @@ class DatabaseSecurityEngineInterface {
             username: sessionUser.username,
             role: sessionUser.role,
             authMethod: 'session',
+            authSource,
             csrfToken: sessionUser.csrfToken,
+            expiresAt: sessionUser.expiresAt,
             expiresIn: sessionUser.expiresIn,
           };
         } catch (sessionErr) {
@@ -143,6 +140,18 @@ class DatabaseSecurityEngineInterface {
 
     // Case 3: Empty/invalid credentials
     return tokenService.authenticateRequest({ headers: {} });
+  }
+
+  createStreamTicket(user) {
+    return sessionService.createStreamTicket(user);
+  }
+
+  consumeStreamTicket(ticket) {
+    return sessionService.consumeStreamTicket(ticket);
+  }
+
+  isSessionActive(sessionId) {
+    return sessionService.isSessionActive(sessionId);
   }
 
   /**

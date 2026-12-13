@@ -6,6 +6,8 @@
  */
 
 const serverConfig = require('../../../config/server.config');
+const { getAllowedCorsOrigin } = require('../../../config/cors.config');
+const securityAdapter = require('../adapters/security.adapter');
 const metricsService = require('./metrics.service');
 const processService = require('./process.service');
 const { ceeLogger } = require('../../../shared/logger/engineLogger');
@@ -49,14 +51,21 @@ class StreamService {
 
     const clientId = `client_${this.clientIdCounter++}_${Date.now()}`;
 
-    // Setup SSE Headers
-    res.writeHead(200, {
+    // Setup SSE Headers with validated CORS origin
+    const headers = {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no', // Disable buffering in Nginx if reverse proxied
-      'Access-Control-Allow-Origin': serverConfig.corsOrigin,
-    });
+    };
+    const allowedOrigin = getAllowedCorsOrigin(req.headers && req.headers.origin);
+    if (allowedOrigin) {
+      headers['Access-Control-Allow-Origin'] = allowedOrigin;
+      headers['Access-Control-Allow-Credentials'] = 'true';
+      headers['Vary'] = 'Origin';
+    }
+
+    res.writeHead(200, headers);
 
     if (res.flushHeaders) {
       res.flushHeaders();
@@ -66,6 +75,7 @@ class StreamService {
       id: clientId,
       req,
       res,
+      user: req.user || null,
       connectedAt: new Date().toISOString(),
       remoteAddress: req.ip || (req.socket && req.socket.remoteAddress) || '127.0.0.1',
     };
@@ -137,15 +147,109 @@ class StreamService {
   }
 
   /**
+   * Verify whether a connected SSE client's session is still active and unrevoked.
+   */
+  isClientSessionValid(client) {
+    if (!client || !client.user || client.user.authMethod !== 'session') {
+      return true;
+    }
+    if (client.user.expiresAt && new Date(client.user.expiresAt).getTime() <= Date.now()) {
+      return false;
+    }
+    if (client.user.id && !securityAdapter.isSessionActive(client.user.id)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Immediately terminate any active SSE connections belonging to a revoked/logged-out session
+   * @param {string} sessionId
+   */
+  disconnectSession(sessionId) {
+    if (!sessionId) return;
+    Object.keys(this.channels).forEach((channelName) => {
+      const channel = this.channels[channelName];
+      for (const client of Array.from(channel.clients)) {
+        if (client.user && client.user.id === sessionId) {
+          this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session terminated' });
+          this.removeClient(channelName, client);
+        }
+      }
+    });
+  }
+
+  /**
+   * Enforce REST-equivalent per-user process visibility on SSE process payloads
+   */
+  formatProcessesForClient(result, user) {
+    const allProcs = Array.isArray(result && result.processes) ? result.processes : [];
+    const limit = 50;
+
+    if (user && user.role !== 'admin' && user.username) {
+      const filtered = allProcs.filter(
+        (p) => p.username && p.username.toLowerCase() === user.username.toLowerCase()
+      );
+      const sliced = filtered.slice(0, limit);
+      const total = filtered.length;
+      const totalPages = Math.ceil(total / limit) || 1;
+      const matchedUser =
+        Array.isArray(result.users) &&
+        result.users.find((u) => u.toLowerCase() === user.username.toLowerCase());
+
+      return {
+        processes: sliced,
+        pagination: {
+          total,
+          page: 1,
+          limit,
+          totalPages,
+          hasNextPage: total > limit,
+          hasPrevPage: false,
+        },
+        users: [matchedUser || user.username],
+      };
+    }
+
+    if (allProcs.length > limit) {
+      const total = result.pagination ? result.pagination.total : allProcs.length;
+      const totalPages = Math.ceil(total / limit) || 1;
+      return {
+        ...result,
+        processes: allProcs.slice(0, limit),
+        pagination: {
+          total,
+          page: 1,
+          limit,
+          totalPages,
+          hasNextPage: total > limit,
+          hasPrevPage: false,
+        },
+      };
+    }
+
+    return result;
+  }
+
+  /**
    * Dispatch initial payload immediately upon connection
    */
   async dispatchInitialData(channelName, client) {
     try {
+      if (!this.isClientSessionValid(client)) {
+        this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+        this.removeClient(channelName, client);
+        return;
+      }
+
       if (channelName === 'metrics') {
         const data = await metricsService.getOverview();
         this.sendToClient(client, 'metrics', data);
       } else if (channelName === 'processes') {
-        const data = await processService.listProcesses({ limit: 50, sortBy: 'cpu', order: 'desc' });
+        const data = await processService.listProcesses(
+          { limit: 50, sortBy: 'cpu', order: 'desc' },
+          client.user || null
+        );
         this.sendToClient(client, 'processes', data);
       }
     } catch (err) {
@@ -173,8 +277,20 @@ class StreamService {
           const metrics = await metricsService.getOverview();
           this.broadcast(channelName, 'metrics', metrics);
         } else if (channelName === 'processes') {
-          const result = await processService.listProcesses({ limit: 50, sortBy: 'cpu', order: 'desc' });
-          this.broadcast(channelName, 'processes', result);
+          const result = await processService.listProcesses({ limit: 1000, sortBy: 'cpu', order: 'desc' });
+          for (const client of Array.from(channel.clients)) {
+            if (!this.isClientSessionValid(client)) {
+              this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+              this.removeClient(channelName, client);
+              continue;
+            }
+            const payload = this.formatProcessesForClient(result, client.user);
+            if (client.res && !client.res.writableEnded) {
+              this.sendToClient(client, 'processes', payload);
+            } else {
+              this.removeClient(channelName, client);
+            }
+          }
         }
       } catch (err) {
         this.broadcast(channelName, 'error', { message: 'Monitoring collection failed: ' + err.message });
@@ -227,7 +343,12 @@ class StreamService {
     const payload = JSON.stringify(data);
     const frame = `event: ${event}\ndata: ${payload}\n\n`;
 
-    for (const client of channel.clients) {
+    for (const client of Array.from(channel.clients)) {
+      if (!this.isClientSessionValid(client)) {
+        this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+        this.removeClient(channelName, client);
+        continue;
+      }
       if (client.res && !client.res.writableEnded) {
         try {
           client.res.write(frame);
@@ -249,8 +370,13 @@ class StreamService {
     this.heartbeatTimer = setInterval(() => {
       const ping = `: ping - ${new Date().toISOString()}\n\n`;
 
-      Object.values(this.channels).forEach((channel) => {
-        for (const client of channel.clients) {
+      Object.entries(this.channels).forEach(([channelName, channel]) => {
+        for (const client of Array.from(channel.clients)) {
+          if (!this.isClientSessionValid(client)) {
+            this.sendToClient(client, 'error', { code: 'UNAUTHORIZED', message: 'Session expired or revoked' });
+            this.removeClient(channelName, client);
+            continue;
+          }
           if (client.res && !client.res.writableEnded) {
             try {
               client.res.write(ping);

@@ -32,16 +32,21 @@ class ProcessManager {
     const allProcesses = await processInfo.getAllProcesses();
 
     // Distinct list of all active users running processes on the system
-    const activeUsers = Array.from(
+    const allActiveUsers = Array.from(
       new Set(allProcesses.map((p) => p.username).filter(Boolean))
     ).sort();
 
     // Role-based visibility:
-    // Non-admin (standard) users can ONLY see their own processes.
+    // Non-admin (standard) users can ONLY see their own processes and username.
     // Admins can see all processes or optionally filter by any user.
     let targetUsername = username;
+    let activeUsers = allActiveUsers;
     if (user && user.role !== 'admin' && user.username) {
       targetUsername = user.username;
+      activeUsers = allActiveUsers.filter((u) => u.toLowerCase() === user.username.toLowerCase());
+      if (activeUsers.length === 0) {
+        activeUsers = [user.username];
+      }
     }
 
     // 1. Filtering

@@ -51,9 +51,16 @@ describe('Process REST API End-to-End', () => {
   });
 
   describe('GET /api/v1/processes', () => {
+    test('returns 401 Unauthorized when anonymous', async () => {
+      await request(app)
+        .get('/api/v1/processes?limit=10&page=1')
+        .expect(401);
+    });
+
     test('returns process list and pagination metadata', async () => {
       const res = await request(app)
         .get('/api/v1/processes?limit=10&page=1')
+        .set('x-api-key', TEST_API_KEY)
         .expect(200);
 
       expect(res.body.success).toBe(true);
@@ -65,6 +72,7 @@ describe('Process REST API End-to-End', () => {
     test('filters by username query parameter', async () => {
       const res = await request(app)
         .get('/api/v1/processes?username=www-data')
+        .set('x-api-key', TEST_API_KEY)
         .expect(200);
 
       expect(res.body.data.processes).toHaveLength(1);
@@ -74,6 +82,7 @@ describe('Process REST API End-to-End', () => {
     test('filters by state query parameter', async () => {
       const res = await request(app)
         .get('/api/v1/processes?state=running')
+        .set('x-api-key', TEST_API_KEY)
         .expect(200);
 
       expect(res.body.data.processes.every((p) => p.state === 'running')).toBe(true);
@@ -81,21 +90,34 @@ describe('Process REST API End-to-End', () => {
   });
 
   describe('GET /api/v1/processes/:pid', () => {
+    test('returns 401 Unauthorized when anonymous', async () => {
+      await request(app).get('/api/v1/processes/1001').expect(401);
+    });
+
     test('returns process details for valid existing PID', async () => {
-      const res = await request(app).get('/api/v1/processes/1001').expect(200);
+      const res = await request(app)
+        .get('/api/v1/processes/1001')
+        .set('x-api-key', TEST_API_KEY)
+        .expect(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.pid).toBe(1001);
       expect(res.body.data.name).toBe('node');
     });
 
     test('returns 422 for invalid non-integer PID', async () => {
-      const res = await request(app).get('/api/v1/processes/invalid_pid').expect(422);
+      const res = await request(app)
+        .get('/api/v1/processes/invalid_pid')
+        .set('x-api-key', TEST_API_KEY)
+        .expect(422);
       expect(res.body.success).toBe(false);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
 
     test('returns 404 for non-existent PID', async () => {
-      const res = await request(app).get('/api/v1/processes/999999').expect(404);
+      const res = await request(app)
+        .get('/api/v1/processes/999999')
+        .set('x-api-key', TEST_API_KEY)
+        .expect(404);
       expect(res.body.success).toBe(false);
       expect(res.body.error.code).toBe('PROCESS_NOT_FOUND');
     });
@@ -264,6 +286,7 @@ describe('Process REST API End-to-End', () => {
     test('GET /api/v1/processes includes users array in data', async () => {
       const res = await request(app)
         .get('/api/v1/processes?limit=10&page=1')
+        .set('x-api-key', TEST_API_KEY)
         .expect(200);
 
       expect(res.body.success).toBe(true);
@@ -271,9 +294,12 @@ describe('Process REST API End-to-End', () => {
       expect(res.body.data.users.length).toBeGreaterThan(0);
     });
 
-    test('GET /api/v1/processes/users returns distinct active system users', async () => {
+    test('GET /api/v1/processes/users rejects anonymous callers and returns distinct active system users when authenticated', async () => {
+      await request(app).get('/api/v1/processes/users').expect(401);
+
       const res = await request(app)
         .get('/api/v1/processes/users')
+        .set('x-api-key', TEST_API_KEY)
         .expect(200);
 
       expect(res.body.success).toBe(true);

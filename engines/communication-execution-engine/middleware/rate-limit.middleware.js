@@ -82,8 +82,15 @@ const mutationRateLimiter = createRateLimiter({
   message: 'Too many process modification requests. Please wait before retrying.',
 });
 
+const loginRateLimiter = createRateLimiter({
+  windowMs: serverConfig.rateLimit.windowMs,
+  maxRequests: parseInt(process.env.RATE_LIMIT_LOGIN_MAX_REQUESTS, 10) || 15,
+  message: 'Too many login attempts. Please wait before trying again.',
+});
+
 module.exports = {
   createRateLimiter,
   generalRateLimiter,
   mutationRateLimiter,
+  loginRateLimiter,
 };

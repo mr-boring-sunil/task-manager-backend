@@ -12,6 +12,7 @@ const swaggerUi = require('swagger-ui-express');
 const YAML = require('yamljs');
 
 const serverConfig = require('./config/server.config');
+const { isOriginAllowed } = require('./config/cors.config');
 const { generalRateLimiter } = require('./engines/communication-execution-engine/middleware/rate-limit.middleware');
 const { notFoundHandler, errorHandler } = require('./engines/communication-execution-engine/middleware/error.middleware');
 const { parseCookies } = require('./engines/communication-execution-engine/middleware/auth.middleware');
@@ -45,11 +46,7 @@ const createApp = () => {
       origin: (origin, callback) => {
         // Allow requests with no origin (e.g. curl, test suites, same-origin)
         if (!origin) return callback(null, true);
-        if (serverConfig.corsOrigin === '*') {
-          return callback(null, origin); // Reflect origin to allow credentials
-        }
-        const allowed = serverConfig.corsOrigin.split(',').map((o) => o.trim());
-        if (allowed.includes(origin)) {
+        if (isOriginAllowed(origin)) {
           return callback(null, origin);
         }
         return callback(null, false);
@@ -82,13 +79,15 @@ const createApp = () => {
     return sendSuccess(res, { status: 'healthy', uptime: process.uptime() }, 'Engine healthy');
   });
 
-  // Swagger OpenAPI Documentation UI
-  try {
-    const openapiPath = path.join(__dirname, 'engines', 'communication-execution-engine', 'docs', 'openapi.yaml');
-    const swaggerDocument = YAML.load(openapiPath);
-    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
-  } catch (err) {
-    console.warn(`[SWAGGER] Could not load openapi.yaml: ${err.message}`);
+  // Swagger OpenAPI Documentation UI (disabled in production unless explicitly enabled)
+  if (!serverConfig.isProduction || process.env.ENABLE_API_DOCS === 'true') {
+    try {
+      const openapiPath = path.join(__dirname, 'engines', 'communication-execution-engine', 'docs', 'openapi.yaml');
+      const swaggerDocument = YAML.load(openapiPath);
+      app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+    } catch (err) {
+      console.warn(`[SWAGGER] Could not load openapi.yaml: ${err.message}`);
+    }
   }
 
   // Mount API v1 Routes

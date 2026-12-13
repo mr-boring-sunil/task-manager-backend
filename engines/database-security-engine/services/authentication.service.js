@@ -91,6 +91,7 @@ class AuthenticationService {
     dseLogger.info('[DSE] Logout invoked');
 
     let username = 'anonymous';
+    const sessionId = sessionService.getSessionIdByToken(token);
     try {
       const activeSession = await sessionService.validateSession(token);
       username = activeSession.username;
@@ -109,7 +110,7 @@ class AuthenticationService {
       details: { revoked },
     });
 
-    return { revoked };
+    return { revoked, sessionId };
   }
 }
 

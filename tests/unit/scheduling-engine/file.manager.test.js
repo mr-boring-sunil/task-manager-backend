@@ -181,5 +181,71 @@ describe('File Manager Unit Tests', () => {
       expect(fs.existsSync(unzipRes.extractedTo)).toBe(true);
       expect(fs.existsSync(path.join(unzipRes.extractedTo, 'source-to-unzip.txt'))).toBe(true);
     });
+
+    it('rejects extraction to customDestDir outside permitted storage boundaries', async () => {
+      const sourceFile = path.join(testDir, 'boundary-test.txt');
+      fs.writeFileSync(sourceFile, 'hello', 'utf8');
+      const zipRes = await fileManager.zipFile(sourceFile);
+
+      const outsideDest = path.resolve(process.cwd(), 'forbidden-extract-dir');
+      await expect(fileManager.unzipFile(zipRes.archivePath, outsideDest)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('rejects Zip-Slip traversal entries in malicious archives', async () => {
+      const AdmZip = require('adm-zip');
+      const maliciousZip = path.join(testDir, 'zipslip.zip');
+      const zip = new AdmZip();
+      zip.addFile('evil.txt', Buffer.from('pwned'));
+      zip.getEntries()[0].entryName = '../../evil.txt';
+      zip.writeZip(maliciousZip);
+
+      await expect(fileManager.unzipFile(maliciousZip)).rejects.toThrow(BadRequestError);
+    });
+
+    it('rejects symbolic link entries in archives', async () => {
+      const AdmZip = require('adm-zip');
+      const symlinkZip = path.join(testDir, 'symlink.zip');
+      const zip = new AdmZip();
+      zip.addFile('link.txt', Buffer.from('/etc/passwd'));
+      const entry = zip.getEntries()[0];
+      // Set POSIX S_IFLNK (0120000 << 16)
+      entry.header.attr = (0o120777 << 16) >>> 0;
+      zip.writeZip(symlinkZip);
+
+      await expect(fileManager.unzipFile(symlinkZip)).rejects.toThrow(BadRequestError);
+    });
+  });
+
+  describe('Path & Symlink Boundaries', () => {
+    it('blocks browsing and deletion of backend app directory and protected OS paths', async () => {
+      const appServerFile = path.resolve(process.cwd(), 'server.js');
+      const osProtectedDir =
+        process.platform === 'win32'
+          ? path.join(process.env.WINDIR || 'C:\\Windows', 'System32')
+          : '/etc/systemd';
+      const osProtectedFile =
+        process.platform === 'win32'
+          ? path.join(process.env.WINDIR || 'C:\\Windows', 'win.ini')
+          : '/etc/passwd';
+
+      await expect(fileManager.browseFiles(process.cwd())).rejects.toThrow(ForbiddenError);
+      await expect(fileManager.deleteFile(appServerFile)).rejects.toThrow(ForbiddenError);
+      await expect(fileManager.browseFiles(osProtectedDir)).rejects.toThrow(ForbiddenError);
+      await expect(fileManager.deleteFile(osProtectedFile)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('blocks symlinks escaping allowed storage boundaries', async () => {
+      const escapingLink = path.join(testDir, 'escape-link');
+      const outsideTarget = path.resolve(process.cwd(), 'package.json');
+      try {
+        fs.symlinkSync(outsideTarget, escapingLink);
+      } catch (_) {
+        // Windows without developer mode / symlink privilege may throw EPERM
+        return;
+      }
+
+      await expect(() => fileManager.validateAccessibleFile(escapingLink)).toThrow(ForbiddenError);
+      await expect(fileManager.zipFile(escapingLink)).rejects.toThrow(ForbiddenError);
+    });
   });
 });

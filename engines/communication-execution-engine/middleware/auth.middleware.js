@@ -62,6 +62,28 @@ const optionalAuthenticate = async (req, res, next) => {
 };
 
 /**
+ * Authenticate incoming SSE stream request via session cookie, Authorization header, or single-use ticket
+ */
+const authenticateStream = async (req, res, next) => {
+  try {
+    if (!req.cookies && req.headers.cookie) {
+      req.cookies = parseCookies(req.headers.cookie);
+    }
+
+    if (req.query && req.query.ticket) {
+      req.user = securityAdapter.consumeStreamTicket(String(req.query.ticket));
+      return next();
+    }
+
+    const user = await securityAdapter.authenticateUser(req);
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
  * Require a specific permission for the endpoint
  * @param {string} permission - e.g. 'process.terminate'
  */
@@ -71,7 +93,7 @@ const authorize = (permission) => {
       if (!req.user) {
         throw new UnauthorizedError('Authentication required', ERROR_CODES.UNAUTHORIZED);
       }
-      const resource = req.params.pid || req.body || null;
+      const resource = req.params && req.params.pid ? { pid: req.params.pid } : null;
       await securityAdapter.authorizeAction(req.user, permission, resource);
       next();
     } catch (err) {
@@ -111,8 +133,12 @@ const verifyCsrf = (req, res, next) => {
     return next();
   }
 
-  // Only enforce CSRF for session cookie authentication
-  if (req.user && req.user.authMethod === 'session') {
+  // Enforce CSRF for session cookie authentication (or whenever a session cookie is used)
+  if (
+    req.user &&
+    req.user.authMethod === 'session' &&
+    (req.user.authSource === 'cookie' || !req.user.authSource || (req.cookies && req.cookies.taskmgr_session))
+  ) {
     const providedToken = req.headers['x-csrf-token'];
     const expectedToken = req.user.csrfToken;
 
@@ -131,6 +157,7 @@ const verifyCsrf = (req, res, next) => {
 
 module.exports = {
   authenticate,
+  authenticateStream,
   optionalAuthenticate,
   requireAuthentication: authenticate,
   authorize,

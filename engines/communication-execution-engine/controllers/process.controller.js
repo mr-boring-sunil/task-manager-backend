@@ -20,7 +20,7 @@ class ProcessController {
 
   async listActiveUsers(req, res, next) {
     try {
-      const users = await processService.listActiveUsers();
+      const users = await processService.listActiveUsers(req.user);
       return sendSuccess(res, { users }, 'Active process users retrieved successfully', HTTP_STATUS.OK);
     } catch (err) {
       next(err);
@@ -30,7 +30,7 @@ class ProcessController {
   async getProcessById(req, res, next) {
     try {
       const pid = req.validatedPid || req.params.pid;
-      const processData = await processService.getProcess(pid);
+      const processData = await processService.getProcess(pid, req.user);
       return sendSuccess(res, processData, 'Process retrieved successfully', HTTP_STATUS.OK);
     } catch (err) {
       next(err);

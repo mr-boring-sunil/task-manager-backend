@@ -4,14 +4,59 @@
  * Raspberry Pi Task Manager — Communication & Execution Engine
  */
 
+const path = require('path');
 const schedulingAdapter = require('../adapters/scheduling.adapter');
 const securityAdapter = require('../adapters/security.adapter');
 const generateRequestId = require('../../../shared/utils/generateRequestId');
+const { PROTECTED_PROCESS_NAMES } = require('../../../config/server.config');
+const { ForbiddenError, NotFoundError } = require('../../../shared/errors/AppError');
+const { ERROR_CODES } = require('../../../shared/errors/errorCodes');
+
+const CRITICAL_SYSTEM_PROCESSES = new Set(
+  PROTECTED_PROCESS_NAMES.map((n) => n.toLowerCase()).filter((n) => n !== 'node')
+);
 
 class ProcessOrchestrator {
   constructor(seAdapter = schedulingAdapter, dseAdapter = securityAdapter) {
     this.se = seAdapter;
     this.dse = dseAdapter;
+  }
+
+  /**
+   * Verify protected system process name and process ownership before mutating a PID.
+   */
+  async verifyProcessMutationTarget(pid, action, user, reqId) {
+    let proc = null;
+    try {
+      proc = await this.se.getProcess(pid, reqId);
+    } catch (err) {
+      if (!(err instanceof NotFoundError)) {
+        throw err;
+      }
+    }
+
+    if (proc) {
+      const procName = (proc.name || '').toLowerCase();
+      if (CRITICAL_SYSTEM_PROCESSES.has(procName)) {
+        throw new ForbiddenError(
+          `Operation '${action}' forbidden on protected system process '${proc.name}' (PID: ${pid})`,
+          ERROR_CODES.PROTECTED_PROCESS,
+          { pid, name: proc.name, action }
+        );
+      }
+
+      if (user && user.role !== 'admin') {
+        const owner = (proc.username || '').toLowerCase();
+        const caller = (user.username || '').toLowerCase();
+        if (!owner || !caller || owner !== caller) {
+          throw new ForbiddenError(
+            `You are not permitted to perform '${action}' on a process owned by '${proc.username || 'another user'}'`,
+            ERROR_CODES.PERMISSION_DENIED,
+            { pid, action }
+          );
+        }
+      }
+    }
   }
 
   /**
@@ -25,17 +70,34 @@ class ProcessOrchestrator {
   /**
    * Retrieve distinct users running processes on the system
    */
-  async listActiveUsers() {
+  async listActiveUsers(user = null) {
     const reqId = generateRequestId('proc_users');
-    return this.se.getActiveUsers(reqId);
+    const users = await this.se.getActiveUsers(reqId);
+    if (user && user.role !== 'admin' && user.username) {
+      const filtered = users.filter((u) => u.toLowerCase() === user.username.toLowerCase());
+      return filtered.length > 0 ? filtered : [user.username];
+    }
+    return users;
   }
 
   /**
-   * Retrieve single process details
+   * Retrieve single process details with ownership enforcement for non-admin users
    */
-  async getProcess(pid) {
+  async getProcess(pid, user = null) {
     const reqId = generateRequestId('proc_get');
-    return this.se.getProcess(pid, reqId);
+    const proc = await this.se.getProcess(pid, reqId);
+    if (user && user.role !== 'admin') {
+      const owner = (proc.username || '').toLowerCase();
+      const caller = (user.username || '').toLowerCase();
+      if (!owner || !caller || owner !== caller) {
+        throw new ForbiddenError(
+          'You are only authorized to view details for your own processes',
+          ERROR_CODES.PERMISSION_DENIED,
+          { pid }
+        );
+      }
+    }
+    return proc;
   }
 
   /**
@@ -84,6 +146,7 @@ class ProcessOrchestrator {
 
     // 1. Authorize with DSE
     await this.dse.authorizeAction(user, 'process:terminate', { pid }, reqId);
+    await this.verifyProcessMutationTarget(pid, 'process:terminate', user, reqId);
 
     try {
       // 2. Signal via SE
@@ -122,6 +185,7 @@ class ProcessOrchestrator {
     const reqId = generateRequestId('proc_pause');
 
     await this.dse.authorizeAction(user, 'process:pause', { pid }, reqId);
+    await this.verifyProcessMutationTarget(pid, 'process:pause', user, reqId);
 
     try {
       const result = await this.se.pauseProcess(pid, reqId);
@@ -157,6 +221,7 @@ class ProcessOrchestrator {
     const reqId = generateRequestId('proc_resume');
 
     await this.dse.authorizeAction(user, 'process:resume', { pid }, reqId);
+    await this.verifyProcessMutationTarget(pid, 'process:resume', user, reqId);
 
     try {
       const result = await this.se.resumeProcess(pid, reqId);
@@ -192,6 +257,7 @@ class ProcessOrchestrator {
     const reqId = generateRequestId('proc_prio');
 
     await this.dse.authorizeAction(user, 'process:priority', { pid, priority }, reqId);
+    await this.verifyProcessMutationTarget(pid, 'process:priority', user, reqId);
 
     try {
       const result = await this.se.changePriority(pid, priority, reqId);
@@ -435,7 +501,7 @@ class ProcessOrchestrator {
       status: result.success ? 'SUCCESS' : 'FAILURE',
       ip_address: req?.ip || 'unknown',
       request_id: reqId,
-      details: { mac, fileName: result.fileName || filePath, error: result.error },
+      details: { mac, fileName: result.fileName || path.basename(String(filePath || '')), error: result.error },
     }, reqId).catch(() => {});
     return result;
   }
@@ -541,9 +607,7 @@ class ProcessOrchestrator {
    */
   async browseFiles(targetDir, user = null) {
     const reqId = generateRequestId('fs_browse');
-    if (user) {
-      await this.dse.authorizeAction(user, 'storage:read', { targetDir }, reqId);
-    }
+    await this.dse.authorizeAction(user, 'storage:read', { targetDir }, reqId);
     return this.se.browseFiles(targetDir, reqId);
   }
 

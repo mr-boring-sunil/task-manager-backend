@@ -34,6 +34,21 @@ class SecurityAdapter {
     }, requestId);
   }
 
+  createStreamTicket(user) {
+    return this.dse.createStreamTicket(user);
+  }
+
+  consumeStreamTicket(ticket) {
+    return this.dse.consumeStreamTicket(ticket);
+  }
+
+  isSessionActive(sessionId) {
+    if (typeof this.dse.isSessionActive === 'function') {
+      return this.dse.isSessionActive(sessionId);
+    }
+    return true;
+  }
+
   getPermissionsForRole(role) {
     return this.dse.getPermissionsForRole(role);
   }

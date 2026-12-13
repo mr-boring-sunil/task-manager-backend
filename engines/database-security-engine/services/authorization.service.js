@@ -78,15 +78,19 @@ class AuthorizationService {
     }
 
     // Additional check on protected PIDs for process operations
-    if (resource) {
-      const pid = typeof resource === 'object' ? resource.pid : parseInt(resource, 10);
-      if (pid && (PROTECTED_PIDS.includes(pid) || pid === process.pid || pid === process.ppid)) {
-        dseLogger.warn(`[DSE] Blocked operation '${action}' on protected PID ${pid}`);
-        throw new ForbiddenError(
-          `Operation '${action}' forbidden on protected system process (PID: ${pid})`,
-          ERROR_CODES.PROTECTED_PROCESS,
-          { pid, action }
-        );
+    const normalizedAction = normalizePermission(action);
+    if (resource && normalizedAction && normalizedAction.startsWith('process.')) {
+      const rawPid = typeof resource === 'object' ? resource.pid : resource;
+      if (rawPid !== undefined && rawPid !== null && /^\d+$/.test(String(rawPid).trim())) {
+        const pid = parseInt(String(rawPid).trim(), 10);
+        if (PROTECTED_PIDS.includes(pid) || pid === process.pid || pid === process.ppid) {
+          dseLogger.warn(`[DSE] Blocked operation '${action}' on protected PID ${pid}`);
+          throw new ForbiddenError(
+            `Operation '${action}' forbidden on protected system process (PID: ${pid})`,
+            ERROR_CODES.PROTECTED_PROCESS,
+            { pid, action }
+          );
+        }
       }
     }
 

@@ -15,12 +15,12 @@ class ProcessService {
     return this.orchestrator.listProcesses(query, user);
   }
 
-  async listActiveUsers() {
-    return this.orchestrator.listActiveUsers();
+  async listActiveUsers(user = null) {
+    return this.orchestrator.listActiveUsers(user);
   }
 
-  async getProcess(pid) {
-    return this.orchestrator.getProcess(pid);
+  async getProcess(pid, user = null) {
+    return this.orchestrator.getProcess(pid, user);
   }
 
   async createProcess(body = {}, user = null) {

@@ -76,28 +76,26 @@ class PamAuthenticationAdapter {
       throw new UnauthorizedError('Invalid credentials', ERROR_CODES.INVALID_CREDENTIALS);
     }
 
-    // 2. Fallback for non-Linux platforms (e.g. Windows development / test environment)
+    // 2. Fallback for non-Linux platforms (ONLY in test or explicit dev mode, never in production)
     if (!this.isLinux()) {
-      const isTestOrDev = process.env.NODE_ENV === 'test' || process.env.SECURITY_DEV_MODE !== 'false';
-      if (isTestOrDev) {
+      const isTest = process.env.NODE_ENV === 'test';
+      const isExplicitDev = process.env.SECURITY_DEV_MODE === 'true' && process.env.NODE_ENV !== 'production';
+      if (isTest || isExplicitDev) {
         dseLogger.warn(
           `[DSE] Non-Linux environment (${process.platform}) detected. Using dev/test user fallback.`
         );
 
-        // In dev/test on non-Linux, support standard test accounts (e.g. 'pi'/'raspberry', 'admin'/'AdminPassword123!')
-        const devAccounts = {
-          pi: 'raspberry',
-          admin: 'AdminPassword123!',
-          developer: 'devpassword',
-          testuser: 'testpassword',
-          standarduser: 'standardpassword',
-          'task-manager': '27182',
-          sunil: '12345',
-        };
+        // Minimal test-only fixtures when running automated test suite on non-Linux hosts
+        if (isTest) {
+          const testAccounts = {
+            pi: 'raspberry',
+            standarduser: 'standardpassword',
+          };
 
-        if (devAccounts[cleanUsername] && devAccounts[cleanUsername] === password) {
-          dseLogger.info(`[DSE] Linux authentication successful (dev fallback) for user '${cleanUsername}'`);
-          return { success: true, username: cleanUsername };
+          if (testAccounts[cleanUsername] && testAccounts[cleanUsername] === password) {
+            dseLogger.info(`[DSE] Linux authentication successful (test fallback) for user '${cleanUsername}'`);
+            return { success: true, username: cleanUsername };
+          }
         }
 
         // Check if user exists in SQLite user repository
@@ -116,7 +114,7 @@ class PamAuthenticationAdapter {
         dseLogger.warn(`[DSE] Linux authentication failed for user '${cleanUsername}'`);
         throw new UnauthorizedError('Invalid credentials', ERROR_CODES.INVALID_CREDENTIALS);
       } else {
-        dseLogger.error('[DSE] Linux PAM is unavailable on non-Linux OS in production');
+        dseLogger.error('[DSE] Linux PAM is unavailable on non-Linux OS');
         throw new ServiceUnavailableError(
           'PAM authentication is only supported on Linux operating systems.'
         );

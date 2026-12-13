@@ -45,11 +45,9 @@ describe('Storage & File Explorer REST API End-to-End', () => {
   });
 
   describe('GET /api/v1/storage/files/browse', () => {
-    test('returns directory items in optional auth / read mode', async () => {
-      const res = await request(app).get('/api/v1/storage/files/browse').expect(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data).toHaveProperty('currentPath');
-      expect(res.body.data).toHaveProperty('items');
+    test('returns 401 when unauthenticated', async () => {
+      const res = await request(app).get('/api/v1/storage/files/browse').expect(401);
+      expect(res.body.success).toBe(false);
     });
 
     test('returns directory items when authenticated', async () => {

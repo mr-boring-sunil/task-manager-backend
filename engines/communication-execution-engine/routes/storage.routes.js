@@ -6,20 +6,21 @@
 
 const express = require('express');
 const router = express.Router();
-const { authenticate, authorize, verifyCsrf, optionalAuthenticate } = require('../middleware/auth.middleware');
+const { authenticate, authorize, verifyCsrf } = require('../middleware/auth.middleware');
+const { mutationRateLimiter } = require('../middleware/rate-limit.middleware');
 const ctrl = require('../controllers/storage.controller');
 
 // ─── File Explorer Routes ───────────────────────────────────────────────────
-// Browsing directory contents uses optionalAuthenticate for smooth viewing in development or dashboard
-router.get('/files/browse', optionalAuthenticate, ctrl.browseFiles);
+// Browsing directory contents requires active authentication and storage.read permission
+router.get('/files/browse', authenticate, authorize('storage.read'), ctrl.browseFiles);
 
 // File deletion strictly requires active authentication, delete permission, and CSRF protection
-router.delete('/files', authenticate, authorize('storage.delete'), verifyCsrf, ctrl.deleteFile);
+router.delete('/files', authenticate, authorize('storage.delete'), verifyCsrf, mutationRateLimiter, ctrl.deleteFile);
 
 // File compression (zip) requires active authentication, write permission, and CSRF protection
-router.post('/files/zip', authenticate, authorize('storage.write'), verifyCsrf, ctrl.zipFile);
+router.post('/files/zip', authenticate, authorize('storage.write'), verifyCsrf, mutationRateLimiter, ctrl.zipFile);
 
 // File extraction (unzip) requires active authentication, write permission, and CSRF protection
-router.post('/files/unzip', authenticate, authorize('storage.write'), verifyCsrf, ctrl.unzipFile);
+router.post('/files/unzip', authenticate, authorize('storage.write'), verifyCsrf, mutationRateLimiter, ctrl.unzipFile);
 
 module.exports = router;

@@ -3,6 +3,9 @@
  * Raspberry Pi Task Manager — Unified Backend
  */
 
+process.env.SECURITY_DEV_MODE = 'false';
+process.env.NODE_ENV = 'test';
+
 const request = require('supertest');
 const createApp = require('../../app');
 const dse = require('../../engines/database-security-engine');
@@ -22,11 +25,12 @@ const {
 
 jest.mock('systeminformation');
 
+const TEST_API_KEY = 'dev-task-manager-key-change-in-production';
+
 describe('Metrics & SSE Stream End-to-End', () => {
   let app;
 
   beforeAll(async () => {
-    process.env.NODE_ENV = 'test';
     await dse.init(':memory:');
     await se.init();
     await cee.init(se.interface, dse.interface);
@@ -49,8 +53,19 @@ describe('Metrics & SSE Stream End-to-End', () => {
     si.cpuTemperature.mockResolvedValue(mockCpuTemperatureAvailable);
   });
 
+  test('rejects anonymous requests to metrics and stream endpoints with 401', async () => {
+    await request(app).get('/api/v1/metrics/overview').expect(401);
+    await request(app).get('/api/v1/metrics/cpu').expect(401);
+    await request(app).get('/api/v1/stream/status').expect(401);
+    await request(app).get('/api/v1/stream/metrics').expect(401);
+    await request(app).get('/api/v1/stream/processes').expect(401);
+  });
+
   test('GET /api/v1/metrics/overview returns system overview', async () => {
-    const res = await request(app).get('/api/v1/metrics/overview').expect(200);
+    const res = await request(app)
+      .get('/api/v1/metrics/overview')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveProperty('cpuUtilization');
     expect(res.body.data).toHaveProperty('totalRam');
@@ -60,14 +75,20 @@ describe('Metrics & SSE Stream End-to-End', () => {
   });
 
   test('GET /api/v1/metrics/cpu returns CPU core details', async () => {
-    const res = await request(app).get('/api/v1/metrics/cpu').expect(200);
+    const res = await request(app)
+      .get('/api/v1/metrics/cpu')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveProperty('perCoreUtilization');
   });
 
   test('GET /api/v1/metrics/temperature reports unavailable when sensor is missing', async () => {
     si.cpuTemperature.mockResolvedValue(mockCpuTemperatureUnavailable);
-    const res = await request(app).get('/api/v1/metrics/temperature').expect(200);
+    const res = await request(app)
+      .get('/api/v1/metrics/temperature')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.celsius).toBeNull();
     expect(res.body.data.status).toBe('unavailable');
@@ -84,6 +105,7 @@ describe('Metrics & SSE Stream End-to-End', () => {
 
     const req = request(app)
       .get('/api/v1/stream/metrics')
+      .set('x-api-key', TEST_API_KEY)
       .expect('Content-Type', /text\/event-stream/)
       .expect('Cache-Control', /no-cache/)
       .expect('Connection', /keep-alive/)
@@ -106,7 +128,10 @@ describe('Metrics & SSE Stream End-to-End', () => {
   });
 
   test('GET /api/v1/stream/status reports active subscribers', async () => {
-    const res = await request(app).get('/api/v1/stream/status').expect(200);
+    const res = await request(app)
+      .get('/api/v1/stream/status')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveProperty('metricsClientsCount');
     expect(res.body.data).toHaveProperty('processesClientsCount');

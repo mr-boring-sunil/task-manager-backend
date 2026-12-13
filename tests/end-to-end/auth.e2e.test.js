@@ -93,16 +93,33 @@ describe('Auth REST API End-to-End Tests', () => {
   });
 
   describe('POST /api/v1/auth/logout', () => {
+    test('rejects logout without CSRF token when authenticated via session cookie', async () => {
+      const loginRes = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ username: 'pi', password: 'raspberry' })
+        .expect(200);
+
+      const cookies = loginRes.headers['set-cookie'];
+
+      await request(app)
+        .post('/api/v1/auth/logout')
+        .set('Cookie', cookies)
+        .expect(403);
+    });
+
     test('revokes session and clears cookies', async () => {
       const loginRes = await request(app)
         .post('/api/v1/auth/login')
-        .send({ username: 'pi', password: 'raspberry' });
+        .send({ username: 'pi', password: 'raspberry' })
+        .expect(200);
 
       const cookies = loginRes.headers['set-cookie'];
+      const csrfToken = loginRes.body.data.csrfToken;
 
       const logoutRes = await request(app)
         .post('/api/v1/auth/logout')
         .set('Cookie', cookies)
+        .set('x-csrf-token', csrfToken)
         .expect(200);
 
       expect(logoutRes.body.success).toBe(true);

@@ -16,20 +16,20 @@ const {
   validateProcessListQuery,
 } = require('../middleware/validation.middleware');
 const { mutationRateLimiter } = require('../middleware/rate-limit.middleware');
-const { authenticate, authorize, optionalAuthenticate } = require('../middleware/auth.middleware');
+const { authenticate, authorize, verifyCsrf } = require('../middleware/auth.middleware');
 
 // GET /api/v1/processes/users - Distinct list of active users running processes
-router.get('/users', optionalAuthenticate, (req, res, next) => {
+router.get('/users', authenticate, authorize('process.read'), (req, res, next) => {
   processController.listActiveUsers(req, res, next);
 });
 
 // GET /api/v1/processes - List processes with filtering & pagination
-router.get('/', optionalAuthenticate, validateProcessListQuery, (req, res, next) => {
+router.get('/', authenticate, authorize('process.read'), validateProcessListQuery, (req, res, next) => {
   processController.listProcesses(req, res, next);
 });
 
 // GET /api/v1/processes/:pid - Get single process details
-router.get('/:pid', validatePidParam, (req, res, next) => {
+router.get('/:pid', authenticate, authorize('process.read'), validatePidParam, (req, res, next) => {
   processController.getProcessById(req, res, next);
 });
 
@@ -37,6 +37,7 @@ router.get('/:pid', validatePidParam, (req, res, next) => {
 router.post(
   '/',
   authenticate,
+  verifyCsrf,
   authorize('process:create'),
   mutationRateLimiter,
   validateCreateProcessBody,
@@ -49,6 +50,7 @@ router.post(
 router.delete(
   '/:pid',
   authenticate,
+  verifyCsrf,
   authorize('process:terminate'),
   mutationRateLimiter,
   validatePidParam,
@@ -61,6 +63,7 @@ router.delete(
 router.post(
   '/:pid/pause',
   authenticate,
+  verifyCsrf,
   authorize('process:pause'),
   mutationRateLimiter,
   validatePidParam,
@@ -73,6 +76,7 @@ router.post(
 router.post(
   '/:pid/resume',
   authenticate,
+  verifyCsrf,
   authorize('process:resume'),
   mutationRateLimiter,
   validatePidParam,
@@ -85,6 +89,7 @@ router.post(
 router.patch(
   '/:pid/priority',
   authenticate,
+  verifyCsrf,
   authorize('process:priority'),
   mutationRateLimiter,
   validatePidParam,

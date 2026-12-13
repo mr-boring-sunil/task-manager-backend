@@ -8,6 +8,10 @@ const express = require('express');
 const router = express.Router();
 
 const metricsController = require('../controllers/metrics.controller');
+const { authenticate, authorize } = require('../middleware/auth.middleware');
+
+// All metrics endpoints require authentication and system.read permission
+router.use(authenticate, authorize('system.read'));
 
 // GET /api/v1/metrics/overview - System overview
 router.get('/overview', (req, res, next) => {

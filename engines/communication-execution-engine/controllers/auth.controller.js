@@ -5,6 +5,7 @@
  */
 
 const securityAdapter = require('../adapters/security.adapter');
+const streamService = require('../services/stream.service');
 const { sendSuccess } = require('../utils/response');
 const { ceeLogger } = require('../../../shared/logger/engineLogger');
 const { HTTP_STATUS, ERROR_CODES } = require('../../../shared/errors/errorCodes');
@@ -148,35 +149,70 @@ class AuthController {
   }
 
   /**
+   * POST /api/v1/auth/stream-ticket
+   * Issue a short-lived, single-use SSE stream ticket for authenticated users
+   */
+  async createStreamTicket(req, res, next) {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('Authentication required', ERROR_CODES.UNAUTHORIZED);
+      }
+
+      const ticketResult = securityAdapter.createStreamTicket(req.user);
+      return sendSuccess(res, ticketResult, 'Stream ticket issued', HTTP_STATUS.OK);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * POST /api/v1/auth/logout
    * Terminate and revoke active application session
    */
   async logout(req, res, next) {
     try {
       const cookies = req.cookies || {};
-      let token = cookies[SESSION_COOKIE_NAME];
+      const tokens = new Set();
 
-      if (!token && req.headers) {
+      if (cookies[SESSION_COOKIE_NAME]) {
+        tokens.add(cookies[SESSION_COOKIE_NAME]);
+      }
+
+      if (req.headers) {
         const authHeader = req.headers.authorization || req.headers.Authorization;
         if (authHeader && authHeader.startsWith('Bearer ')) {
-          token = authHeader.slice(7).trim();
-        } else if (req.headers['x-session-token']) {
-          token = req.headers['x-session-token'];
+          const bearer = authHeader.slice(7).trim();
+          if (bearer) tokens.add(bearer);
+        }
+        if (req.headers['x-session-token']) {
+          tokens.add(String(req.headers['x-session-token']).trim());
         }
       }
 
       const meta = {
         ip: req.ip || (req.socket && req.socket.remoteAddress) || '127.0.0.1',
-        userAgent: req.headers['user-agent'] || 'unknown',
+        userAgent: (req.headers && req.headers['user-agent']) || 'unknown',
       };
 
-      if (token) {
-        await securityAdapter.logout(token, meta);
+      for (const token of tokens) {
+        const result = await securityAdapter.logout(token, meta);
+        if (result && result.sessionId) {
+          streamService.disconnectSession(result.sessionId);
+        }
       }
 
+      const isHttps = Boolean(
+        req.secure ||
+          (req.headers && req.headers['x-forwarded-proto'] === 'https') ||
+          process.env.COOKIE_SECURE === 'true'
+      );
+      const clearOpts = isHttps
+        ? { path: '/', httpOnly: true, sameSite: 'lax', secure: true }
+        : { path: '/' };
+
       // Clear session & CSRF cookies
-      res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
-      res.clearCookie(CSRF_COOKIE_NAME, { path: '/' });
+      res.clearCookie(SESSION_COOKIE_NAME, clearOpts);
+      res.clearCookie(CSRF_COOKIE_NAME, isHttps ? { path: '/', sameSite: 'lax', secure: true } : { path: '/' });
 
       return sendSuccess(
         res,
