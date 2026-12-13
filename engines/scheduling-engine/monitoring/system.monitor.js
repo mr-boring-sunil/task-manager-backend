@@ -16,13 +16,18 @@ class SystemMonitor {
   constructor() {
     this.cache = new Map();
     this.cacheTtlMs = 500; // 500ms cache to prevent CPU thrashing on Raspberry Pi 3B
+    this.diskCacheTtlMs = 10000; // Disk size changes slowly; cache 10s
+    this.historyBuffer = [];
+    this.maxHistorySamples = 300; // Up to 5 minutes at 1Hz
+    this.samplerTimer = null;
+    this.isSampling = false;
   }
 
-  async getCached(key, fetcher) {
+  async getCached(key, fetcher, ttlMs = this.cacheTtlMs) {
     const cached = this.cache.get(key);
     const now = Date.now();
 
-    if (cached && now - cached.timestamp < this.cacheTtlMs) {
+    if (cached && now - cached.timestamp < ttlMs) {
       return cached.data;
     }
 
@@ -31,12 +36,71 @@ class SystemMonitor {
     return data;
   }
 
+  recordHistorySample(overview) {
+    if (!overview) return;
+    const now = Date.now();
+    // Avoid recording duplicate points within 250ms
+    const last = this.historyBuffer[this.historyBuffer.length - 1];
+    if (last && now - last.timestamp < 250) {
+      return;
+    }
+
+    this.historyBuffer.push({
+      timestamp: now,
+      cpu: overview.cpuUtilization ?? 0,
+      memory: overview.ramUtilizationPercentage ?? 0,
+      temperature: overview.cpuTemperature ?? null,
+      networkRxBytesPerSec: Math.max(0, overview.networkRxBytesPerSec ?? 0),
+      networkTxBytesPerSec: Math.max(0, overview.networkTxBytesPerSec ?? 0),
+    });
+
+    if (this.historyBuffer.length > this.maxHistorySamples) {
+      this.historyBuffer.splice(0, this.historyBuffer.length - this.maxHistorySamples);
+    }
+  }
+
+  getMetricsHistory(windowSeconds = 60) {
+    const parsed = Number(windowSeconds);
+    const clamped = Number.isFinite(parsed) ? Math.min(300, Math.max(10, parsed)) : 60;
+    const cutoff = Date.now() - clamped * 1000;
+    return this.historyBuffer.filter((s) => s.timestamp >= cutoff);
+  }
+
+  startHistorySampler(intervalMs = 1000) {
+    if (this.samplerTimer) return;
+
+    const sampleOnce = async () => {
+      if (this.isSampling) return;
+      this.isSampling = true;
+      try {
+        await this.getOverviewMetrics();
+      } catch (_) {
+        // Ignore transient collector errors during background sampling
+      } finally {
+        this.isSampling = false;
+      }
+    };
+
+    sampleOnce();
+    this.samplerTimer = setInterval(sampleOnce, intervalMs);
+    if (this.samplerTimer.unref) {
+      this.samplerTimer.unref();
+    }
+  }
+
+  stopHistorySampler() {
+    if (this.samplerTimer) {
+      clearInterval(this.samplerTimer);
+      this.samplerTimer = null;
+    }
+  }
+
   async getOverviewMetrics() {
     return this.getCached('overview', async () => {
       const [load, mem, fsList, temp, netList] = await Promise.all([
         si.currentLoad(),
         si.mem(),
-        si.fsSize(),
+        this.getCached('fsSize', () => si.fsSize(), this.diskCacheTtlMs),
         thermalCollector.getCpuTemperature(),
         this.getNetworkMetrics().catch(() => []),
       ]);
@@ -60,7 +124,7 @@ class SystemMonitor {
       const totalRxRate = candidateNets.reduce((sum, n) => sum + Math.max(0, n.receiveRateBytesPerSec || 0), 0);
       const totalTxRate = candidateNets.reduce((sum, n) => sum + Math.max(0, n.transmitRateBytesPerSec || 0), 0);
 
-      return {
+      const overview = {
         cpuUtilization: Math.round((load.currentLoad || 0) * 10) / 10,
         totalRam,
         usedRam,
@@ -76,6 +140,9 @@ class SystemMonitor {
         networkRxBytesPerSec: totalRxRate,
         networkTxBytesPerSec: totalTxRate,
       };
+
+      this.recordHistorySample(overview);
+      return overview;
     });
   }
 
@@ -101,6 +168,10 @@ class SystemMonitor {
 
   clearCache() {
     this.cache.clear();
+  }
+
+  clearHistory() {
+    this.historyBuffer = [];
   }
 }
 

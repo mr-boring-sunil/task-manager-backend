@@ -15,6 +15,10 @@ class MetricsService {
     return this.adapter.getSystemMetrics();
   }
 
+  async getHistory(windowSeconds = 60) {
+    return this.adapter.getMetricsHistory(windowSeconds);
+  }
+
   async getCpuMetrics() {
     return this.adapter.getCpuMetrics();
   }

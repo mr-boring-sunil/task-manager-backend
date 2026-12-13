@@ -56,6 +56,11 @@ class SchedulingEngineInterface {
     return systemMonitor.getOverviewMetrics();
   }
 
+  async getMetricsHistory(windowSeconds = 60) {
+    seLogger.debug('getMetricsHistory invoked', { windowSeconds });
+    return systemMonitor.getMetricsHistory(windowSeconds);
+  }
+
   async getCpuMetrics() {
     seLogger.debug('getCpuMetrics invoked');
     return systemMonitor.getCpuMetrics();

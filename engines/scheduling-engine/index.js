@@ -5,15 +5,24 @@
  */
 
 const schedulingInterface = require('./interface/scheduling.interface');
+const systemMonitor = require('./monitoring/system.monitor');
 const { seLogger } = require('../../shared/logger/engineLogger');
 
 const init = async () => {
+  if (process.env.NODE_ENV !== 'test') {
+    systemMonitor.startHistorySampler(1000);
+  }
   seLogger.info('Scheduling Engine initialized');
   return schedulingInterface;
 };
 
+const stopHistorySampler = () => {
+  systemMonitor.stopHistorySampler();
+};
+
 module.exports = {
   init,
+  stopHistorySampler,
   interface: schedulingInterface,
   // Direct export of interface methods for convenient direct JS calls
   listProcesses: (options) => schedulingInterface.listProcesses(options),

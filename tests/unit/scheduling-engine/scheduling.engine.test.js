@@ -151,5 +151,21 @@ describe('Scheduling Engine Unit Tests', () => {
       expect(Array.isArray(disk)).toBe(true);
       expect(Array.isArray(net)).toBe(true);
     });
+
+    test('getMetricsHistory records overview samples into bounded rolling buffer', async () => {
+      const systemMonitor = require('../../../engines/scheduling-engine/monitoring/system.monitor');
+      systemMonitor.clearHistory();
+      systemMonitor.clearCache();
+
+      await se.getSystemMetrics();
+      const history = await se.interface.getMetricsHistory(60);
+
+      expect(Array.isArray(history)).toBe(true);
+      expect(history.length).toBeGreaterThanOrEqual(1);
+      expect(history[0]).toHaveProperty('timestamp');
+      expect(history[0]).toHaveProperty('cpu');
+      expect(history[0]).toHaveProperty('memory');
+      expect(history[0]).toHaveProperty('temperature', 48.5);
+    });
   });
 });

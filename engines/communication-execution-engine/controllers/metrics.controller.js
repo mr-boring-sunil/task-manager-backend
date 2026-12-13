@@ -18,6 +18,16 @@ class MetricsController {
     }
   }
 
+  async getHistory(req, res, next) {
+    try {
+      const windowSeconds = req.query.window ? parseInt(req.query.window, 10) : 60;
+      const samples = await metricsService.getHistory(Number.isNaN(windowSeconds) ? 60 : windowSeconds);
+      return sendSuccess(res, { samples }, 'System metrics history retrieved successfully', HTTP_STATUS.OK);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getCpu(req, res, next) {
     try {
       const data = await metricsService.getCpuMetrics();

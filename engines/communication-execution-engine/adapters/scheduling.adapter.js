@@ -70,6 +70,12 @@ class SchedulingAdapter {
     }, requestId);
   }
 
+  async getMetricsHistory(windowSeconds = 60, requestId = null) {
+    return interactionLogger.execute('CEE', 'SE', 'getMetricsHistory', async () => {
+      return this.se.getMetricsHistory(windowSeconds);
+    }, requestId);
+  }
+
   async getCpuMetrics(requestId = null) {
     return interactionLogger.execute('CEE', 'SE', 'getCpuMetrics', async () => {
       return this.se.getCpuMetrics();

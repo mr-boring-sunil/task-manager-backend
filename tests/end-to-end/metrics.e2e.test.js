@@ -55,6 +55,7 @@ describe('Metrics & SSE Stream End-to-End', () => {
 
   test('rejects anonymous requests to metrics and stream endpoints with 401', async () => {
     await request(app).get('/api/v1/metrics/overview').expect(401);
+    await request(app).get('/api/v1/metrics/history').expect(401);
     await request(app).get('/api/v1/metrics/cpu').expect(401);
     await request(app).get('/api/v1/stream/status').expect(401);
     await request(app).get('/api/v1/stream/metrics').expect(401);
@@ -72,6 +73,24 @@ describe('Metrics & SSE Stream End-to-End', () => {
     expect(res.body.data).toHaveProperty('cpuTemperature', 48.5);
     expect(res.body.data).toHaveProperty('networkRxBytesPerSec', 2048);
     expect(res.body.data).toHaveProperty('networkTxBytesPerSec', 512);
+  });
+
+  test('GET /api/v1/metrics/history returns buffered telemetry samples', async () => {
+    await request(app)
+      .get('/api/v1/metrics/overview')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
+
+    const res = await request(app)
+      .get('/api/v1/metrics/history?window=60')
+      .set('x-api-key', TEST_API_KEY)
+      .expect(200);
+
+    expect(res.body.success).toBe(true);
+    expect(Array.isArray(res.body.data.samples)).toBe(true);
+    expect(res.body.data.samples.length).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.samples[0]).toHaveProperty('cpu');
+    expect(res.body.data.samples[0]).toHaveProperty('memory');
   });
 
   test('GET /api/v1/metrics/cpu returns CPU core details', async () => {

@@ -64,6 +64,9 @@ const gracefulShutdown = (signal) => {
   // 1. Close all active SSE stream connections and sampling loops
   try {
     cee.streamService.closeAll();
+    if (typeof se.stopHistorySampler === 'function') {
+      se.stopHistorySampler();
+    }
     console.log('[CEE] Closed all SSE connections and paused polling loops.');
   } catch (e) {
     console.error('Error closing SSE streams:', e.message);

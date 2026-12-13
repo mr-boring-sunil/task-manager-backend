@@ -18,6 +18,11 @@ router.get('/overview', (req, res, next) => {
   metricsController.getOverview(req, res, next);
 });
 
+// GET /api/v1/metrics/history - Rolling telemetry history buffer
+router.get('/history', (req, res, next) => {
+  metricsController.getHistory(req, res, next);
+});
+
 // GET /api/v1/metrics/cpu - Detailed CPU usage & per-core
 router.get('/cpu', (req, res, next) => {
   metricsController.getCpu(req, res, next);
