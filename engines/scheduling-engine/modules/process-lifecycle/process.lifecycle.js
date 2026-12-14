@@ -5,6 +5,7 @@
  */
 
 const { spawn } = require('child_process');
+const os = require('os');
 const signalOps = require('../../operations/signal.operations');
 const { PROCESS_STATES } = require('../../../../config/server.config');
 const { AppError, NotFoundError } = require('../../../../shared/errors/AppError');
@@ -35,7 +36,12 @@ class ProcessLifecycle {
 
         // If running on Linux and a different target user is specified,
         // execute via passwordless sudo (-n -u <targetUser> -H)
-        const currentProcessUser = process.env.USER || 'task-manager';
+        let currentProcessUser = process.env.USER || '';
+        if (!currentProcessUser) {
+          try {
+            currentProcessUser = os.userInfo().username;
+          } catch (_) {}
+        }
         if (
           targetUsername &&
           process.platform === 'linux' &&

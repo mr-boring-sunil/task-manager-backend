@@ -234,6 +234,29 @@ describe('File Manager Unit Tests', () => {
       await expect(fileManager.deleteFile(osProtectedFile)).rejects.toThrow(ForbiddenError);
     });
 
+    it('allows browsing parent of backend directory while hiding backend app folder and blocking mutations on parent', async () => {
+      const securityConfig = require('../../../config/security.config');
+      const appParentDir = path.dirname(process.cwd());
+      const appFolderName = path.basename(process.cwd());
+      const origStorageDirs = securityConfig.allowedStorageDirs;
+      securityConfig.allowedStorageDirs = [...origStorageDirs, appParentDir];
+
+      try {
+        const res = await fileManager.browseFiles(appParentDir);
+        expect(res.currentPath).toBe(fs.realpathSync(appParentDir));
+        expect(res.items.find((i) => i.name === appFolderName)).toBeUndefined();
+        await expect(fileManager.deleteFile(appParentDir)).rejects.toThrow(ForbiddenError);
+        await expect(fileManager.zipFile(appParentDir)).rejects.toThrow(ForbiddenError);
+      } finally {
+        securityConfig.allowedStorageDirs = origStorageDirs;
+      }
+    });
+
+    it('does not mark /media or /mnt mounts as OS-protected paths', () => {
+      expect(fileManager._isProtectedPath('/media/usb-drive')).toBeNull();
+      expect(fileManager._isProtectedPath('/mnt/external')).toBeNull();
+    });
+
     it('blocks symlinks escaping allowed storage boundaries', async () => {
       const escapingLink = path.join(testDir, 'escape-link');
       const outsideTarget = path.resolve(process.cwd(), 'package.json');

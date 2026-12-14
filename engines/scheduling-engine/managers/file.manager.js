@@ -27,8 +27,6 @@ const PROTECTED_SYSTEM_DIRS_LINUX = new Set([
   '/lib64',
   '/libx32',
   '/lost+found',
-  '/media',
-  '/mnt',
   '/opt',
   '/proc',
   '/root',
@@ -135,7 +133,7 @@ class FileManager {
   /**
    * Check whether a path targets protected OS directories, application source, DB files, or secrets
    */
-  _isProtectedPath(targetPath) {
+  _isProtectedPath(targetPath, { allowAppAncestor = false } = {}) {
     const resolved = path.resolve(targetPath);
     const parsed = path.parse(resolved);
 
@@ -177,10 +175,10 @@ class FileManager {
       }
     }
 
-    // Protect backend application directory (both __dirname root and process.cwd()) and descendants/ancestors
+    // Protect backend application directory (both __dirname root and process.cwd()) and descendants (and ancestors for mutations)
     const cwdDir = path.resolve(process.cwd());
     for (const appRoot of [BACKEND_ROOT_DIR, cwdDir]) {
-      if (this._isWithinDir(resolved, appRoot) || this._isWithinDir(appRoot, resolved)) {
+      if (this._isWithinDir(resolved, appRoot) || (!allowAppAncestor && this._isWithinDir(appRoot, resolved))) {
         return 'Application directory or parent/child directory is protected';
       }
     }
@@ -191,7 +189,7 @@ class FileManager {
       const dbDir = path.dirname(dbBase);
       if (
         this._isWithinDir(resolved, dbDir) ||
-        this._isWithinDir(dbDir, resolved) ||
+        (!allowAppAncestor && this._isWithinDir(dbDir, resolved)) ||
         this._normalizeForCompare(resolved).startsWith(this._normalizeForCompare(dbBase))
       ) {
         return 'Database directory and files are protected';
@@ -204,7 +202,7 @@ class FileManager {
   /**
    * Validate a path against allowed roots, symlink escape, and protected paths.
    */
-  _assertSafeStoragePath(rawPath, { allowRootItself = false, allowNonExistent = false } = {}) {
+  _assertSafeStoragePath(rawPath, { allowRootItself = false, allowNonExistent = false, allowAppAncestor = false } = {}) {
     if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
       throw new BadRequestError('Target path is required');
     }
@@ -214,7 +212,7 @@ class FileManager {
     }
 
     const lexical = path.resolve(rawPath.trim());
-    const lexicalReason = this._isProtectedPath(lexical);
+    const lexicalReason = this._isProtectedPath(lexical, { allowAppAncestor });
     if (lexicalReason) {
       throw new ForbiddenError(lexicalReason);
     }
@@ -253,7 +251,7 @@ class FileManager {
       throw new ForbiddenError(`Access denied: '${lexical}' resolves outside permitted storage directories`);
     }
 
-    const realReason = this._isProtectedPath(realResolved);
+    const realReason = this._isProtectedPath(realResolved, { allowAppAncestor });
     if (realReason) {
       throw new ForbiddenError(realReason);
     }
@@ -295,7 +293,7 @@ class FileManager {
       }
 
       const candidate = path.resolve(targetDir.trim());
-      const protectedReason = this._isProtectedPath(candidate);
+      const protectedReason = this._isProtectedPath(candidate, { allowAppAncestor: true });
       if (protectedReason) {
         throw new ForbiddenError(protectedReason);
       }
@@ -304,6 +302,7 @@ class FileManager {
         const { realResolved } = this._assertSafeStoragePath(candidate, {
           allowRootItself: true,
           allowNonExistent: false,
+          allowAppAncestor: true,
         });
         resolved = realResolved;
 
@@ -311,7 +310,11 @@ class FileManager {
           const stat = fs.statSync(resolved);
           if (!stat.isDirectory()) {
             resolved = path.dirname(resolved);
-            this._assertSafeStoragePath(resolved, { allowRootItself: true, allowNonExistent: false });
+            this._assertSafeStoragePath(resolved, {
+              allowRootItself: true,
+              allowNonExistent: false,
+              allowAppAncestor: true,
+            });
           }
         } catch (err) {
           if (err instanceof ForbiddenError) throw err;
@@ -367,6 +370,9 @@ class FileManager {
       }
     } catch (err) {
       seLogger.warn(`[File Manager] browseFiles error reading "${resolved}": ${err.message}`);
+      if (err.code === 'EACCES' || err.code === 'EPERM') {
+        throw new ForbiddenError(`Permission denied reading '${resolved}': ${err.message}`);
+      }
     }
 
     // Sort: directories first (alphabetical), then files (alphabetical)
@@ -382,7 +388,7 @@ class FileManager {
     const parent =
       parentCandidate &&
       this._isWithinAllowedRoots(parentCandidate) &&
-      !this._isProtectedPath(parentCandidate)
+      !this._isProtectedPath(parentCandidate, { allowAppAncestor: true })
         ? parentCandidate
         : null;
 

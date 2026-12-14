@@ -7,7 +7,7 @@
 const serverConfig = require('./server.config');
 
 const LOCAL_OR_LAN_ORIGIN_REGEX =
-  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|task-manager(?:\.local)?|raspberrypi(?:\.local)?|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?$/i;
+  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.local)?|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?$/i;
 
 const normalizeOrigin = (origin) => String(origin || '').trim().replace(/\/+$/, '');
 

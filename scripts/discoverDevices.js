@@ -7,8 +7,9 @@
 const http = require('http');
 
 const CANDIDATE_HOSTS = [
-  'task-manager.local',
-  'raspberrypi.local',
+  'task-manager',
+  'task-manager2',
+  'raspberrypi',
   'localhost',
   '127.0.0.1',
 ];
@@ -38,6 +39,8 @@ function checkDevice(host, port) {
                 port,
                 online: true,
                 uptime: json.data.uptime,
+                hostname: json.data.hostname || host,
+                nodeId: json.data.nodeId || json.data.hostname || host,
                 message: json.message,
               });
               return;
@@ -64,7 +67,14 @@ async function main() {
     CANDIDATE_HOSTS.map((host) => checkDevice(host, PORT))
   );
 
-  const found = results.filter((r) => r.online);
+  const seen = new Set();
+  const found = results.filter((r) => {
+    if (!r.online) return false;
+    const key = `${(r.nodeId || r.hostname || r.host).toLowerCase()}:${r.port}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (found.length === 0) {
     console.log('No devices responding on known hostnames. Use manual IP entry.');
   } else {

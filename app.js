@@ -7,9 +7,23 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const swaggerUi = require('swagger-ui-express');
 const YAML = require('yamljs');
+
+const resolveNodeId = () => {
+  try {
+    if (process.platform === 'linux' && fs.existsSync('/etc/machine-id')) {
+      const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
+      if (id) return id;
+    }
+  } catch (_) {}
+  return os.hostname();
+};
+
+const NODE_ID = resolveNodeId();
 
 const serverConfig = require('./config/server.config');
 const { isOriginAllowed } = require('./config/cors.config');
@@ -77,7 +91,16 @@ const createApp = () => {
 
   // Health Check Endpoint
   app.get('/health', (req, res) => {
-    return sendSuccess(res, { status: 'healthy', uptime: process.uptime() }, 'Engine healthy');
+    return sendSuccess(
+      res,
+      {
+        status: 'healthy',
+        uptime: process.uptime(),
+        hostname: os.hostname(),
+        nodeId: NODE_ID,
+      },
+      'Engine healthy'
+    );
   });
 
   // Swagger OpenAPI Documentation UI (disabled in production unless explicitly enabled)
