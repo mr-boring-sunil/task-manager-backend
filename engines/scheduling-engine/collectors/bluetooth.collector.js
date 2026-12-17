@@ -685,7 +685,18 @@ class BluetoothCollector {
         finish({ success: false, mac: safeMac, error: 'Pairing timed out. Ensure the target device is in pairing mode.' });
       }, 25000);
 
+      const pairingSucceeded = () => /Pairing successful|Already Paired/i.test(stdout);
+      const handlePairingExit = (error) => {
+        finish(pairingSucceeded()
+          ? { success: true, mac: safeMac }
+          : { success: false, mac: safeMac, error });
+      };
+
+      child.stdin.on('error', (err) => handlePairingExit(err.message));
+      child.on('close', () => handlePairingExit('Bluetooth pairing process closed before reporting a result.'));
+
       child.stdout.on('data', (chunk) => {
+        if (settled) return;
         const clean = chunk.toString().replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
         stdout += clean;
 
@@ -704,7 +715,7 @@ class BluetoothCollector {
             mac: safeMac,
             error: 'Device not found in Bluetooth cache. Run "Scan for Devices" first and keep the device in pairing mode.',
           });
-        } else if (/Pairing successful/i.test(stdout) || /Already Paired/i.test(stdout)) {
+        } else if (pairingSucceeded()) {
           try { child.stdin.write(`trust ${safeMac}\n`); } catch (_) {}
           setTimeout(() => finish({ success: true, mac: safeMac }), 500);
         } else if (/Failed to pair/i.test(stdout) || /Authentication Failed/i.test(stdout) || /AuthenticationCanceled/i.test(stdout) || /AuthenticationTimeout/i.test(stdout)) {

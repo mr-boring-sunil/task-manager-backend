@@ -200,13 +200,31 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable my-node-app.service
-sudo systemctl restart my-node-app.service
+
+if ! sudo systemctl restart my-node-app.service; then
+  sudo journalctl -u my-node-app.service -n 30 --no-pager >&2
+  exit 1
+fi
+
+echo -e "${BLUE}Waiting for the backend health check...${NC}"
+HEALTHY=false
+for ((attempt = 1; attempt <= 30; attempt++)); do
+  if systemctl is-active --quiet my-node-app.service &&
+    curl --fail --silent --max-time 2 http://localhost:5000/health >/dev/null; then
+    HEALTHY=true
+    break
+  fi
+  sleep 1
+done
+
+if [[ "${HEALTHY}" != true ]]; then
+  echo -e "${RED}Backend failed to become healthy.${NC}" >&2
+  sudo systemctl status my-node-app.service --no-pager >&2 || true
+  sudo journalctl -u my-node-app.service -n 30 --no-pager >&2
+  exit 1
+fi
 
 echo -e "\n${GREEN}======================================================${NC}"
 echo -e "${GREEN}  Installation Complete! Service is active.           ${NC}"
 echo -e "${GREEN}======================================================${NC}"
 sudo systemctl status my-node-app.service --no-pager || true
-
-echo -e "\n${BLUE}Health Check:${NC}"
-curl -s http://localhost:5000/health || echo -e "\n${YELLOW}Service is starting up...${NC}"
-echo ""
