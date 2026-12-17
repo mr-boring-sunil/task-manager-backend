@@ -18,6 +18,29 @@ AGENT_PATH = "/org/bluez/obex/task_manager_agent"
 INBOX_DIR = os.path.expanduser(os.environ.get("BLUETOOTH_INBOX_DIR", "~/bluetooth-inbox"))
 REQUEST_TIMEOUT_SEC = 60
 
+
+def unique_target_path(inbox_dir, safe_name):
+    """Return a non-colliding path inside inbox_dir so repeated transfers never overwrite or collide."""
+    candidate = os.path.join(inbox_dir, safe_name)
+    if not os.path.exists(candidate):
+        return candidate
+    stem, ext = os.path.splitext(safe_name)
+    counter = 1
+    while True:
+        alt = os.path.join(inbox_dir, f"{stem} ({counter}){ext}")
+        if not os.path.exists(alt):
+            return alt
+        counter += 1
+
+
+def cleanup_empty_file(path):
+    """Remove empty 0-byte placeholder left behind by a failed/timed-out OBEX transfer."""
+    try:
+        if path and os.path.isfile(path) and os.path.getsize(path) == 0:
+            os.unlink(path)
+    except Exception:
+        pass
+
 class ObexAgent(dbus.service.Object):
     def __init__(self, bus, path):
         super().__init__(bus, path)
@@ -70,6 +93,7 @@ class ObexAgent(dbus.service.Object):
             sys.stdout.flush()
         elif status == "error":
             self.active_transfers.pop(tpath, None)
+            cleanup_empty_file(meta.get("targetPath"))
             sys.stdout.write(json.dumps({
                 "type": "TRANSFER_FAILED",
                 "id": meta["id"],
@@ -125,7 +149,8 @@ class ObexAgent(dbus.service.Object):
                 if req_id in self.pending:
                     sys.stderr.write(f"[OBEX Agent] Request {req_id} timed out waiting for user response.\n")
                     sys.stderr.flush()
-                    _, err_cb, _, _ = self.pending.pop(req_id)
+                    _, err_cb, tdata, _ = self.pending.pop(req_id)
+                    cleanup_empty_file(tdata.get("targetPath"))
                     try:
                         err_cb(dbus.exceptions.DBusException("Transfer authorization timed out", name="org.bluez.obex.Error.Canceled"))
                     except Exception:
@@ -136,9 +161,9 @@ class ObexAgent(dbus.service.Object):
 
             timer_id = GLib.timeout_add_seconds(REQUEST_TIMEOUT_SEC, on_timeout)
 
-            # Destination target path in inbox
+            # Destination target path in inbox (deduplicated)
             os.makedirs(INBOX_DIR, exist_ok=True)
-            target_path = os.path.join(INBOX_DIR, safe_name)
+            target_path = unique_target_path(INBOX_DIR, safe_name)
 
             transfer_data = {
                 "id": req_id,

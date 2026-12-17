@@ -797,6 +797,14 @@ class BluetoothCollector {
       }
     }
 
+    if (!safeTarget.size || safeTarget.size <= 0) {
+      return {
+        success: false,
+        mac: safeMac,
+        error: 'Cannot send an empty (0-byte) file over Bluetooth OBEX. Check that the source file is non-empty.',
+      };
+    }
+
     if (process.platform !== 'linux') {
       return { success: false, mac: safeMac, error: 'Bluetooth OBEX transfer is only supported on Linux hosts' };
     }
@@ -804,7 +812,7 @@ class BluetoothCollector {
     const safeFilePath = safeTarget.path;
     const fileSize = safeTarget.size;
 
-    seLogger.info('[BT Collector] sendFile via obexctl', { mac: safeMac, fileName: path.basename(safeFilePath), size: fileSize });
+    seLogger.info('[BT Collector] sendFile via OBEX', { mac: safeMac, fileName: path.basename(safeFilePath), size: fileSize });
 
     // Ensure obex user service is active
     try {
@@ -812,7 +820,7 @@ class BluetoothCollector {
       execSync('systemctl --user start obex 2>/dev/null || true');
     } catch (_) {}
 
-    // Ensure DBUS_SESSION_BUS_ADDRESS & XDG_RUNTIME_DIR are available for obexctl
+    // Ensure DBUS_SESSION_BUS_ADDRESS & XDG_RUNTIME_DIR are available for OBEX D-Bus / obexctl
     const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
     const defaultBus = `unix:path=/run/user/${uid}/bus`;
     const defaultXdg = `/run/user/${uid}`;
@@ -822,6 +830,89 @@ class BluetoothCollector {
       DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || defaultBus,
     };
 
+    const senderScript = path.join(__dirname, 'obex_send.py');
+    if (fs.existsSync(senderScript)) {
+      const dbusResult = await this._sendFileViaDbus(senderScript, safeMac, safeFilePath, env);
+      if (dbusResult && dbusResult.code !== 'DBUS_UNAVAILABLE') {
+        return dbusResult;
+      }
+      if (dbusResult && dbusResult.code === 'DBUS_UNAVAILABLE') {
+        seLogger.warn(`[BT Collector] D-Bus OBEX sender unavailable (${dbusResult.error}); falling back to obexctl`);
+      }
+    }
+
+    return this._sendFileViaObexctl(safeMac, safeFilePath, fileSize, env);
+  }
+
+  _sendFileViaDbus(senderScript, safeMac, safeFilePath, env) {
+    return new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+
+      const child = spawn('python3', [senderScript, safeMac, safeFilePath, '60'], {
+        shell: false,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch (_) {}
+        finish({
+          success: false,
+          mac: safeMac,
+          error: 'File transfer timed out (60s). Ensure the target device accepted the incoming file prompt.',
+        });
+      }, 65000);
+
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString();
+      });
+
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString();
+      });
+
+      child.on('error', (err) => {
+        finish({
+          success: false,
+          mac: safeMac,
+          code: 'DBUS_UNAVAILABLE',
+          error: err.message,
+        });
+      });
+
+      child.on('close', () => {
+        const lines = stdout.trim().split('\n').filter(Boolean);
+        for (let i = lines.length - 1; i >= 0; i--) {
+          try {
+            const parsed = JSON.parse(lines[i]);
+            if (typeof parsed.success === 'boolean') {
+              if (parsed.detail) {
+                seLogger.debug(`[BT Collector] obex_send detail: ${parsed.detail}`);
+              }
+              return finish(parsed);
+            }
+          } catch (_) {}
+        }
+        finish({
+          success: false,
+          mac: safeMac,
+          code: 'DBUS_UNAVAILABLE',
+          error: stderr.trim() || 'OBEX D-Bus sender exited without output',
+        });
+      });
+    });
+  }
+
+  _sendFileViaObexctl(safeMac, safeFilePath, fileSize, env) {
     return new Promise((resolve) => {
       let stdout = '';
       let stderr = '';
@@ -834,6 +925,10 @@ class BluetoothCollector {
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
+
+      if (child.stdin) {
+        child.stdin.on('error', () => {});
+      }
 
       const finish = (result) => {
         if (settled) return;
@@ -996,6 +1091,9 @@ class BluetoothCollector {
           const isSupportedScript = SUPPORTED_SCRIPT_EXTENSIONS.has(ext);
           const matchedTransfer = transferByPath.get(resolvedFull) || null;
           const transferStatus = matchedTransfer ? matchedTransfer.status : null;
+          if (lstat.size === 0 && matchedTransfer && transferStatus !== 'completed') {
+            continue;
+          }
           const eligibleForRun =
             isConfiguredInbox &&
             isSupportedScript &&

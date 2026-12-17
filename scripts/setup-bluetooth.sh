@@ -47,6 +47,7 @@ if command -v rfkill > /dev/null 2>&1; then
 fi
 sudo systemctl enable --now bluetooth || true
 sudo bluetoothctl power on > /dev/null 2>&1 || true
+sudo bluetoothctl pairable on > /dev/null 2>&1 || true
 
 echo -e "${BLUE}[BT 3/5] Enabling systemd user lingering for '${TARGET_USER}' (UID ${USER_UID})...${NC}"
 sudo loginctl enable-linger "${TARGET_USER}"
@@ -60,12 +61,36 @@ for _ in $(seq 1 10); do
   sleep 0.5
 done
 
-echo -e "${BLUE}[BT 4/5] Enabling user obex.service and preparing inbox directory...${NC}"
+echo -e "${BLUE}[BT 4/5] Configuring obex.service root (-r ~/bluetooth-inbox) and preparing inbox...${NC}"
+sudo -u "${TARGET_USER}" mkdir -p "${USER_HOME}/bluetooth-inbox"
+
+OBEXD_BIN="$(command -v obexd || true)"
+if [[ -z "${OBEXD_BIN}" && -x /usr/libexec/bluetooth/obexd ]]; then
+  OBEXD_BIN="/usr/libexec/bluetooth/obexd"
+elif [[ -z "${OBEXD_BIN}" && -x /usr/lib/bluetooth/obexd ]]; then
+  OBEXD_BIN="/usr/lib/bluetooth/obexd"
+fi
+
+if [[ -n "${OBEXD_BIN}" ]]; then
+  # Configure user drop-in so obexd allows AuthorizePush targets inside ~/bluetooth-inbox
+  USER_OBEX_DROPIN_DIR="${USER_HOME}/.config/systemd/user/obex.service.d"
+  sudo -u "${TARGET_USER}" mkdir -p "${USER_OBEX_DROPIN_DIR}"
+  sudo -u "${TARGET_USER}" tee "${USER_OBEX_DROPIN_DIR}/override.conf" > /dev/null << EOF
+[Service]
+ExecStart=
+ExecStart=${OBEXD_BIN} -r ${USER_HOME}/bluetooth-inbox
+EOF
+  sudo chmod 644 "${USER_OBEX_DROPIN_DIR}/override.conf"
+  echo -e "${GREEN}      Configured ${USER_OBEX_DROPIN_DIR}/override.conf (-r ${USER_HOME}/bluetooth-inbox)${NC}"
+fi
+
 if [[ -S "${RUNTIME_DIR}/bus" ]]; then
   sudo -u "${TARGET_USER}" env XDG_RUNTIME_DIR="${RUNTIME_DIR}" DBUS_SESSION_BUS_ADDRESS="${DBUS_ADDR}" \
     systemctl --user daemon-reload || true
   sudo -u "${TARGET_USER}" env XDG_RUNTIME_DIR="${RUNTIME_DIR}" DBUS_SESSION_BUS_ADDRESS="${DBUS_ADDR}" \
     systemctl --user enable --now obex || true
+  sudo -u "${TARGET_USER}" env XDG_RUNTIME_DIR="${RUNTIME_DIR}" DBUS_SESSION_BUS_ADDRESS="${DBUS_ADDR}" \
+    systemctl --user restart obex || true
 else
   echo -e "${YELLOW}[WARN] Session bus ${RUNTIME_DIR}/bus not active yet; enabling obex.service symlink directly.${NC}"
   sudo -u "${TARGET_USER}" mkdir -p "${USER_HOME}/.config/systemd/user/default.target.wants"
@@ -73,12 +98,6 @@ else
     sudo -u "${TARGET_USER}" ln -sf /usr/lib/systemd/user/obex.service \
       "${USER_HOME}/.config/systemd/user/dbus-org.bluez.obex.service"
   fi
-fi
-
-sudo -u "${TARGET_USER}" mkdir -p "${USER_HOME}/bluetooth-inbox"
-
-if [[ -f "${BACKEND_DIR}/engines/scheduling-engine/collectors/obex_agent.py" ]]; then
-  chmod +x "${BACKEND_DIR}/engines/scheduling-engine/collectors/obex_agent.py" || true
 fi
 
 echo -e "${BLUE}[BT 5/5] Configuring BlueZ OBEX registration & passwordless service refresh...${NC}"
