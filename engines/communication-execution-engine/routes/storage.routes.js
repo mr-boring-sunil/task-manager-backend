@@ -13,6 +13,7 @@ const ctrl = require('../controllers/storage.controller');
 // ─── File Explorer Routes ───────────────────────────────────────────────────
 // Browsing directory contents requires active authentication and storage.read permission
 router.get('/files/browse', authenticate, authorize('storage.read'), ctrl.browseFiles);
+router.get('/files/download', authenticate, authorize('storage.read'), ctrl.downloadFile);
 
 // File deletion strictly requires active authentication, delete permission, and CSRF protection
 router.delete('/files', authenticate, authorize('storage.delete'), verifyCsrf, mutationRateLimiter, ctrl.deleteFile);

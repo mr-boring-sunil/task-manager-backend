@@ -36,7 +36,7 @@ echo -e "${GREEN}      Backend directory: ${BACKEND_DIR}${NC}"
 # 2. Package Dependencies
 echo -e "${BLUE}[2/8] Verifying system packages (python3, libpam0g, procps, coreutils, curl, openssl, avahi-daemon, build-essential)...${NC}"
 sudo apt-get update -y
-sudo apt-get install -y python3 libpam0g procps coreutils curl openssl avahi-daemon build-essential
+sudo apt-get install -y python3 util-linux libpam0g procps coreutils curl openssl avahi-daemon build-essential
 
 # 3. Node.js Version Check
 echo -e "${BLUE}[3/8] Checking Node.js installation...${NC}"
@@ -145,6 +145,8 @@ DATABASE_WAL_MODE=true
 ALLOWED_EXECUTABLES=node,python3,python,bash,sh,ls,ping,top,uptime,cat,echo,sleep,raspistill,vcgencmd
 ALLOWED_WORKING_DIRS=${USER_HOME},/home,/tmp,/opt/task-manager,/media,/mnt
 ALLOWED_STORAGE_DIRS=${USER_HOME},/home,/tmp,/media,/mnt
+# Comma-separated read-only File Explorer locations for all signed-in users.
+SHARED_STORAGE_DIRS=
 
 LOG_LEVEL=info
 LOG_INTERACTIONS=true

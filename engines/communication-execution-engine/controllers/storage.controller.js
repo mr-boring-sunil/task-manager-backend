@@ -7,6 +7,23 @@
 const processOrchestrator = require('../orchestrators/process.orchestrator');
 const { sendSuccess } = require('../utils/response');
 const { BadRequestError } = require('../../../shared/errors/AppError');
+const { pipeline } = require('node:stream/promises');
+const accountFiles = require('../../scheduling-engine/managers/account-files');
+
+const downloadFile = async (req, res, next) => {
+  try {
+    if (typeof req.query.path !== 'string' || !req.query.path.trim()) {
+      throw new BadRequestError('A file path is required');
+    }
+    const file = await accountFiles.download(req.user, req.query.path);
+    res.attachment(file.name);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', file.size);
+    await pipeline(file.stream, res);
+  } catch (error) {
+    next(error);
+  }
+};
 
 /**
  * GET /api/v1/storage/files/browse
@@ -81,6 +98,7 @@ const unzipFile = async (req, res, next) => {
 };
 
 module.exports = {
+  downloadFile,
   browseFiles,
   deleteFile,
   zipFile,

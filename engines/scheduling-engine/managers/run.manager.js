@@ -7,6 +7,7 @@
  */
 
 const fs = require('fs');
+const accountFiles = require('./account-files');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -107,6 +108,7 @@ class RunManager {
     this._timelines = new Map(); // runId -> { events: [], seenKeys: Set, lastDispatchCount, lastDispatchAt }
     this._pollTimer = null;
     this._polling = false;
+    this._publishing = new Map();
   }
 
   setStores({ runStore, transferStore }) {
@@ -665,7 +667,7 @@ class RunManager {
           endedAt,
           summary: this._buildSummary({ ...run, startedAt, endedAt }, rawState, readiness),
         });
-        this._syncOutputArtifacts(run);
+        run = await this._publishOutput(run);
         this._emit('run:terminal', run);
         return run;
       }
@@ -695,7 +697,7 @@ class RunManager {
         endedAt,
         summary: this._buildSummary({ ...run, endedAt }, null, readiness),
       });
-      this._emit('run:terminal', failed);
+      this._emit('run:terminal', await this._publishOutput(failed));
       throw new AppError(
         err.message || 'Interpreter launch failed',
         err.statusCode || 500,
@@ -787,8 +789,7 @@ class RunManager {
         endedAt,
         summary: this._buildSummary({ ...run, endedAt }, rawState, readiness),
       });
-      this._syncOutputArtifacts(updated);
-      this._emit('run:terminal', updated);
+      this._emit('run:terminal', await this._publishOutput(updated));
       return;
     }
 
@@ -820,8 +821,7 @@ class RunManager {
         endedAt,
         summary: this._buildSummary({ ...run, endedAt }, rawState, readiness),
       });
-      this._syncOutputArtifacts(updated);
-      this._emit('run:terminal', updated);
+      this._emit('run:terminal', await this._publishOutput(updated));
       return;
     }
 
@@ -860,9 +860,9 @@ class RunManager {
       await this._pollSingleRun(runId, readiness);
     }
 
-    const freshRun = store.getRunById(runId);
     const tl = this._timelines.get(runId);
-    const artifacts = this.listArtifacts(runId, user);
+    const artifacts = await this.listArtifacts(runId, user);
+    const freshRun = store.getRunById(runId);
 
     return {
       ...freshRun,
@@ -902,6 +902,7 @@ class RunManager {
     const store = this._requireStore();
     try {
       const realOut = fs.realpathSync(run.outputDir);
+      if (realOut !== path.resolve(run.outputDir)) return [];
       const entries = fs.readdirSync(realOut);
 
       for (const name of entries) {
@@ -930,20 +931,78 @@ class RunManager {
     }
   }
 
-  listArtifacts(runId, user) {
+  async _publishOutput(run) {
+    const pending = this._publishing.get(run.id);
+    if (pending) return pending;
+    const publication = this._publishOutputOnce(run);
+    this._publishing.set(run.id, publication);
+    try {
+      return await publication;
+    } finally {
+      this._publishing.delete(run.id);
+    }
+  }
+
+  async _publishOutputOnce(run) {
+    if (process.platform === 'linux' && process.env.NODE_ENV !== 'test' &&
+        path.resolve(run.outputDir) === path.resolve(serverConfig.runs.baseDir, run.id, 'output')) {
+      const store = this._requireStore();
+      try {
+        const outputDir = await accountFiles.publish(run);
+        run = store.updateRun(run.id, { outputDir, summary: { ...run.summary, outputPublicationError: null } });
+      } catch (err) {
+        seLogger.warn(`[RunManager] Output publication failed for ${run.id}: ${err.message}`);
+        run = store.updateRun(run.id, {
+          summary: { ...run.summary, outputPublicationError: 'Could not save results in your home folder.' },
+        });
+      }
+    }
+    this._syncOutputArtifacts(run);
+    return run;
+  }
+
+  async migrateRunOutputs() {
     const store = this._requireStore();
-    const run = store.getRunById(runId);
+    const failures = [];
+    for (const run of store.listTerminalRuns()) {
+      const updated = await this._publishOutput(run);
+      if (updated.summary?.outputPublicationError) failures.push(run.id);
+    }
+    return failures;
+  }
+
+  async listArtifacts(runId, user) {
+    const store = this._requireStore();
+    let run = store.getRunById(runId);
     this._assertOwner(run, user);
 
-    const rows = this._syncOutputArtifacts(run);
     const isTerminal = TERMINAL_STATES.has(run.state);
+    if (isTerminal) run = await this._publishOutput(run);
+    let rows;
+    if (this._usesPublishedOutput(run)) {
+      const result = await accountFiles.access(user, 'browse', run.outputDir);
+      const files = result.items.filter((item) => item.type === 'file');
+      for (const file of files) {
+        if (store.getArtifact(run.id, file.name)?.deletedAt) continue;
+        store.upsertArtifact({ runId, filename: file.name, filePath: file.path, sizeBytes: file.size });
+      }
+      const currentNames = new Set(files.map((file) => file.name));
+      rows = store.listArtifacts(run.id).filter((file) => currentNames.has(file.filename));
+    } else {
+      rows = this._syncOutputArtifacts(run);
+    }
 
     return rows
-      .filter((a) => !a.deletedAt && fs.existsSync(a.filePath))
+      .filter((a) => !a.deletedAt && (this._usesPublishedOutput(run) || fs.existsSync(a.filePath)))
       .map((a) => ({
         ...a,
         deletable: isTerminal && Boolean(a.btSent),
       }));
+  }
+
+  _usesPublishedOutput(run) {
+    return process.platform === 'linux' && process.env.NODE_ENV !== 'test' &&
+      path.basename(run.outputDir) === run.id && path.basename(path.dirname(run.outputDir)) === 'Runs';
   }
 
   _resolveSafeArtifactPath(run, filename) {
@@ -959,6 +1018,9 @@ class RunManager {
     }
 
     const realOut = fs.existsSync(run.outputDir) ? fs.realpathSync(run.outputDir) : path.resolve(run.outputDir);
+    if (realOut !== path.resolve(run.outputDir)) {
+      throw new ForbiddenError('Run output directory must not be a symbolic link');
+    }
     const candidate = path.resolve(realOut, filename);
     if (!isWithinDir(candidate, realOut) || candidate === realOut) {
       throw new ForbiddenError('Artifact path escapes run output directory');
@@ -1000,7 +1062,13 @@ class RunManager {
       if (info && info.name) deviceName = info.name;
     } catch (_) {}
 
-    const result = await bluetoothManager.sendFile(mac, resolvedPath, { trustedRunArtifact: true });
+    let result;
+    if (this._usesPublishedOutput(run)) {
+      result = await accountFiles.withSnapshot(user, path.join(run.outputDir, filename),
+        (snapshot) => bluetoothManager.sendFile(mac, snapshot, { trustedRunArtifact: true }));
+    } else {
+      result = await bluetoothManager.sendFile(mac, resolvedPath, { trustedRunArtifact: true });
+    }
     if (result && result.success) {
       const updatedArtifact = store.markArtifactSent(runId, filename, { mac, deviceName });
       return {
@@ -1015,7 +1083,7 @@ class RunManager {
     return result;
   }
 
-  deleteArtifact(runId, filename, user) {
+  async deleteArtifact(runId, filename, user) {
     const store = this._requireStore();
     const run = store.getRunById(runId);
     this._assertOwner(run, user);
@@ -1032,7 +1100,11 @@ class RunManager {
     }
 
     const { resolvedPath } = this._resolveSafeArtifactPath(run, filename);
-    fs.unlinkSync(resolvedPath);
+    if (this._usesPublishedOutput(run)) {
+      await accountFiles.access(user, 'delete', path.join(run.outputDir, filename));
+    } else {
+      fs.unlinkSync(resolvedPath);
+    }
     const deleted = store.markArtifactDeleted(runId, filename);
 
     return {
@@ -1066,7 +1138,7 @@ class RunManager {
           endedAt,
           summary: this._buildSummary({ ...run, endedAt }, null, readiness),
         });
-        this._syncOutputArtifacts(updated);
+        await this._publishOutput(updated);
         reconciled.push({ id: run.id, state: 'Failed', action: 'marked_failed' });
       }
     }

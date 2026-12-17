@@ -145,6 +145,12 @@ class RunRepository {
     return stmt.all().map(mapRunRow);
   }
 
+  listTerminalRuns() {
+    return dbConn.prepare(`
+      SELECT * FROM runs WHERE state IN ('Completed', 'Failed', 'Stopped') ORDER BY created_at
+    `).all().map(mapRunRow);
+  }
+
   updateRun(id, patch = {}) {
     const existing = this.getRunById(id);
     if (!existing) return null;
@@ -158,6 +164,7 @@ class RunRepository {
     };
 
     if (patch.cgroupPath !== undefined) setField('cgroup_path', patch.cgroupPath);
+    if (patch.outputDir !== undefined) setField('output_dir', patch.outputDir);
     if (patch.pid !== undefined) setField('pid', patch.pid);
     if (patch.state !== undefined) setField('state', patch.state);
     if (patch.activityStatus !== undefined) setField('activity_status', patch.activityStatus);

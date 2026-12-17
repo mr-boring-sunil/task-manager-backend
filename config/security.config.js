@@ -62,6 +62,7 @@ module.exports = {
   allowedExecutables: parseArray(process.env.ALLOWED_EXECUTABLES, DEFAULT_ALLOWED_EXECUTABLES),
   allowedWorkingDirs: parseArray(process.env.ALLOWED_WORKING_DIRS, ['/home/pi', '/tmp', '/opt/task-manager']),
   allowedStorageDirs: parseArray(process.env.ALLOWED_STORAGE_DIRS, [os.homedir(), os.tmpdir()]),
+  sharedStorageDirs: parseArray(process.env.SHARED_STORAGE_DIRS, []),
   devMode: process.env.SECURITY_DEV_MODE === 'true' && !isProduction,
   apiKey: resolveApiKey(),
   jwtSecret: resolveJwtSecret(),

@@ -148,9 +148,9 @@ class SchedulingEngineInterface {
     return bluetoothManager.setDiscoverable(enabled);
   }
 
-  async sendBluetoothFile(mac, filePath) {
+  async sendBluetoothFile(mac, filePath, options) {
     seLogger.info('sendBluetoothFile invoked', { mac, filePath });
-    return bluetoothManager.sendFile(mac, filePath);
+    return bluetoothManager.sendFile(mac, filePath, options);
   }
 
   async getBluetoothReceivedFiles() {

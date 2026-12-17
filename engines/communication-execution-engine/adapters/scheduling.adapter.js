@@ -174,9 +174,9 @@ class SchedulingAdapter {
     }, requestId);
   }
 
-  async sendBluetoothFile(mac, filePath, requestId = null) {
+  async sendBluetoothFile(mac, filePath, requestId = null, options) {
     return interactionLogger.execute('CEE', 'SE', 'sendBluetoothFile', async () => {
-      return this.se.sendBluetoothFile(mac, filePath);
+      return this.se.sendBluetoothFile(mac, filePath, options);
     }, requestId);
   }
 

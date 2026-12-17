@@ -5,6 +5,7 @@
  */
 
 const path = require('path');
+const accountFiles = require('../../scheduling-engine/managers/account-files');
 const schedulingAdapter = require('../adapters/scheduling.adapter');
 const securityAdapter = require('../adapters/security.adapter');
 const generateRequestId = require('../../../shared/utils/generateRequestId');
@@ -492,7 +493,10 @@ class ProcessOrchestrator {
   async sendBluetoothFile(mac, filePath, user = null, req = null) {
     const reqId = generateRequestId('bt_send');
     await this.dse.authorizeAction(user, 'bluetooth:connect', { mac, filePath }, reqId);
-    const result = await this.se.sendBluetoothFile(mac, filePath, reqId);
+    const result = process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? await accountFiles.withSnapshot(user, filePath, (snapshot) =>
+        this.se.sendBluetoothFile(mac, snapshot, reqId, { trustedRunArtifact: true }))
+      : await this.se.sendBluetoothFile(mac, filePath, reqId);
     await this.dse.recordAuditEvent({
       user,
       action: 'bluetooth:send_file',
@@ -605,7 +609,9 @@ class ProcessOrchestrator {
   async browseBluetoothFiles(targetDir, user = null) {
     const reqId = generateRequestId('bt_browse');
     await this.dse.authorizeAction(user, 'bluetooth:read', { targetDir }, reqId);
-    return this.se.browseBluetoothFiles(targetDir, reqId);
+    return process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? accountFiles.access(user, 'browse', targetDir)
+      : this.se.browseBluetoothFiles(targetDir, reqId);
   }
 
   /**
@@ -614,7 +620,9 @@ class ProcessOrchestrator {
   async browseFiles(targetDir, user = null) {
     const reqId = generateRequestId('fs_browse');
     await this.dse.authorizeAction(user, 'storage:read', { targetDir }, reqId);
-    return this.se.browseFiles(targetDir, reqId);
+    return process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? accountFiles.access(user, 'browse', targetDir)
+      : this.se.browseFiles(targetDir, reqId);
   }
 
   /**
@@ -623,7 +631,9 @@ class ProcessOrchestrator {
   async deleteFile(targetPath, user = null, req = null) {
     const reqId = generateRequestId('fs_delete');
     await this.dse.authorizeAction(user, 'storage:delete', { targetPath }, reqId);
-    const result = await this.se.deleteFile(targetPath, reqId);
+    const result = process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? await accountFiles.access(user, 'delete', targetPath)
+      : await this.se.deleteFile(targetPath, reqId);
 
     await this.dse.recordAuditEvent({
       username: user ? user.username : 'system',
@@ -645,7 +655,9 @@ class ProcessOrchestrator {
   async zipFile(targetPath, user = null, req = null, customZipName = null) {
     const reqId = generateRequestId('fs_zip');
     await this.dse.authorizeAction(user, 'storage:write', { targetPath }, reqId);
-    const result = await this.se.zipFile(targetPath, customZipName, reqId);
+    const result = process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? await accountFiles.access(user, 'zip', targetPath, customZipName)
+      : await this.se.zipFile(targetPath, customZipName, reqId);
 
     await this.dse.recordAuditEvent({
       username: user ? user.username : 'system',
@@ -667,7 +679,9 @@ class ProcessOrchestrator {
   async unzipFile(targetPath, user = null, req = null, customDestDir = null) {
     const reqId = generateRequestId('fs_unzip');
     await this.dse.authorizeAction(user, 'storage:write', { targetPath }, reqId);
-    const result = await this.se.unzipFile(targetPath, customDestDir, reqId);
+    const result = process.platform === 'linux' && process.env.NODE_ENV !== 'test'
+      ? await accountFiles.access(user, 'unzip', targetPath, customDestDir)
+      : await this.se.unzipFile(targetPath, customDestDir, reqId);
 
     await this.dse.recordAuditEvent({
       username: user ? user.username : 'system',
