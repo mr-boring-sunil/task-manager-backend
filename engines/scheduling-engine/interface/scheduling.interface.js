@@ -221,8 +221,8 @@ class SchedulingEngineInterface {
     return runManager.createRun(options);
   }
 
-  listRuns(user, limit) {
-    return runManager.listRuns(user, limit);
+  listRuns(user, limit, options) {
+    return runManager.listRuns(user, limit, options);
   }
 
   async getRunDetails(runId, user) {

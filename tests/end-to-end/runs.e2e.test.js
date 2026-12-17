@@ -735,4 +735,39 @@ describe('Bluetooth-to-Process Runs REST API End-to-End', () => {
       expect(btStatusRes.body.message).toMatch(/Bluetooth adapter not available/i);
     }
   });
+  test('paginates owner history with tied timestamps and finds older active runs', async () => {
+    const create = (id, ownerUsername, state, createdAt) => dse.createRun({
+      id, ownerUsername, state, createdAt,
+      sourceFilename: 'history.py', sourcePath: inboxDir, stagedPath: inboxDir,
+      outputDir: runsBaseDir, interpreter: process.execPath, arguments: [],
+      policy: 'linux-default', policyOrigin: 'kernel',
+    });
+    const createdAt = new Date().toISOString();
+    const ids = Array.from({ length: 105 }, (_, index) => `run_history_${String(index).padStart(3, '0')}`);
+    ids.forEach(id => create(id, 'alice', 'Completed', createdAt));
+    create('run_history_bob', 'bob', 'Completed', createdAt);
+    create('run_history_old_active', 'alice', 'Running', '2000-01-01T00:00:00.000Z');
+
+    const seen = [];
+    let cursor;
+    do {
+      const response = await request(app).get('/api/v1/runs/history')
+        .query({ state: 'Completed', ...(cursor ? { cursor } : {}) })
+        .set('Authorization', `Bearer ${aliceToken}`).expect(200);
+      expect(response.body.data.runs.length).toBeLessThanOrEqual(25);
+      expect(response.body.data.runs.every(run => run.state === 'Completed')).toBe(true);
+      seen.push(...response.body.data.runs.map(run => run.id));
+      cursor = response.body.data.nextCursor;
+    } while (cursor);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.filter(id => ids.includes(id))).toEqual([...ids].reverse());
+    expect(seen).not.toContain('run_history_bob');
+
+    const active = await request(app).get('/api/v1/runs?active=true')
+      .set('Authorization', `Bearer ${aliceToken}`).expect(200);
+    expect(active.body.data.runs.map(run => run.id)).toContain('run_history_old_active');
+    await request(app).get('/api/v1/runs/history?cursor=invalid')
+      .set('Authorization', `Bearer ${aliceToken}`).expect(422);
+  });
+
 });

@@ -260,8 +260,8 @@ class SchedulingAdapter {
     }, requestId);
   }
 
-  listRuns(user, limit = 100) {
-    return this.se.listRuns(user, limit);
+  listRuns(user, limit = 100, options) {
+    return this.se.listRuns(user, limit, options);
   }
 
   async getRunDetails(runId, user, requestId = null) {

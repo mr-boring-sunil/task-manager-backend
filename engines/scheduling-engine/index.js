@@ -16,7 +16,8 @@ const init = async (stores = null) => {
       createRun: (d) => stores.createRun(d),
       getRunById: (id) => stores.getRunById(id),
       listRunsByOwner: (u, l) => stores.listRunsByOwner(u, l),
-      listActiveRuns: () => stores.listActiveRuns(),
+      listActiveRuns: (owner) => stores.listActiveRuns(owner),
+      listHistory: (owner, options) => stores.listHistory(owner, options),
       updateRun: (id, p) => stores.updateRun(id, p),
       upsertArtifact: (d) => stores.upsertRunArtifact(d),
       getArtifact: (r, f) => stores.getRunArtifact(r, f),
@@ -100,7 +101,7 @@ module.exports = {
   // Runs
   getSchedulerStatus: () => schedulingInterface.getSchedulerStatus(),
   createRun: (options) => schedulingInterface.createRun(options),
-  listRuns: (user, limit) => schedulingInterface.listRuns(user, limit),
+  listRuns: (user, limit, options) => schedulingInterface.listRuns(user, limit, options),
   getRunDetails: (runId, user) => schedulingInterface.getRunDetails(runId, user),
   stopRun: (runId, user) => schedulingInterface.stopRun(runId, user),
   listRunArtifacts: (runId, user) => schedulingInterface.listRunArtifacts(runId, user),

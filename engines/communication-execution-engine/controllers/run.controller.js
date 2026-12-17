@@ -53,8 +53,32 @@ class RunController {
   async listRuns(req, res, next) {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 100;
-      const runs = await processOrchestrator.listRuns(req.user, Number.isNaN(limit) ? 100 : limit);
+      const runs = await processOrchestrator.listRuns(req.user, Number.isNaN(limit) ? 100 : limit, { active: req.query.active === "true" });
       return sendSuccess(res, { runs, count: runs.length }, 'Runs retrieved', HTTP_STATUS.OK);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async history(req, res, next) {
+    try {
+      const { state = null, cursor: encoded } = req.query;
+      if (state !== null && !['Starting', 'Running', 'Completed', 'Failed', 'Stopped'].includes(state)) {
+        throw new ValidationError('Invalid run state');
+      }
+      let cursor;
+      if (encoded !== undefined) {
+        try {
+          if (typeof encoded !== 'string' || encoded.length > 512) throw new Error();
+          cursor = JSON.parse(Buffer.from(encoded, 'base64url').toString());
+          if (!Array.isArray(cursor) || cursor.length !== 2 ||
+              !cursor.every(value => typeof value === 'string' && value.length > 0)) throw new Error();
+        } catch {
+          throw new ValidationError('Invalid history cursor');
+        }
+      }
+      const page = await processOrchestrator.listRuns(req.user, 25, { history: true, state, cursor });
+      return sendSuccess(res, page, 'Run history retrieved', HTTP_STATUS.OK);
     } catch (err) {
       next(err);
     }

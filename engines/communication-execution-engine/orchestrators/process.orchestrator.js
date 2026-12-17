@@ -751,10 +751,10 @@ class ProcessOrchestrator {
     }
   }
 
-  async listRuns(user = null, limit = 100) {
+  async listRuns(user = null, limit = 100, options) {
     const reqId = generateRequestId('run_list');
     await this.dse.authorizeAction(user, 'process:read', null, reqId);
-    return this.se.listRuns(user, limit);
+    return this.se.listRuns(user, limit, options);
   }
 
   async getRunDetails(runId, user = null) {

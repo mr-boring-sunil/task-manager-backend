@@ -97,8 +97,12 @@ class SecurityAdapter {
     return this.dse.listRunsByOwner(ownerUsername, limit);
   }
 
-  listActiveRuns() {
-    return this.dse.listActiveRuns();
+  listHistory(owner, options) {
+    return this.dse.listHistory(owner, options);
+  }
+
+  listActiveRuns(owner) {
+    return this.dse.listActiveRuns(owner);
   }
 
   updateRun(id, patch) {

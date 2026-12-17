@@ -842,11 +842,13 @@ class RunManager {
     }
   }
 
-  listRuns(user, limit = 100) {
+  listRuns(user, limit = 100, options) {
     const store = this._requireStore();
     if (!user || !user.username) {
       throw new ForbiddenError('Authenticated user is required');
     }
+    if (options?.active) return store.listActiveRuns(user.username);
+    if (options?.history) return store.listHistory(user.username, options);
     return store.listRunsByOwner(user.username, limit);
   }
 

@@ -136,13 +136,29 @@ class RunRepository {
     return stmt.all(ownerUsername, limit).map(mapRunRow);
   }
 
-  listActiveRuns() {
+  listHistory(owner, { state, cursor }) {
+    const rows = dbConn.prepare(`
+      SELECT * FROM runs WHERE LOWER(owner_username) = LOWER(@owner)
+        AND (@state IS NULL OR state = @state)
+        AND (@created IS NULL OR (created_at, id) < (@created, @id))
+      ORDER BY created_at DESC, id DESC LIMIT 26
+    `).all({ owner, state, created: cursor?.[0] ?? null, id: cursor?.[1] ?? null });
+    const last = rows[24];
+    return {
+      runs: rows.slice(0, 25).map(mapRunRow),
+      nextCursor: rows.length > 25
+        ? Buffer.from(JSON.stringify([last.created_at, last.id])).toString('base64url')
+        : null,
+    };
+  }
+
+  listActiveRuns(owner = null) {
     const stmt = dbConn.prepare(`
       SELECT * FROM runs
-      WHERE state IN ('Starting', 'Running')
+      WHERE state IN ('Starting', 'Running') AND (? IS NULL OR LOWER(owner_username) = LOWER(?))
       ORDER BY created_at ASC
     `);
-    return stmt.all().map(mapRunRow);
+    return stmt.all(owner, owner).map(mapRunRow);
   }
 
   listTerminalRuns() {

@@ -247,8 +247,12 @@ class DatabaseSecurityEngineInterface {
     return runRepository.listRunsByOwner(ownerUsername, limit);
   }
 
-  listActiveRuns() {
-    return runRepository.listActiveRuns();
+  listHistory(owner, options) {
+    return runRepository.listHistory(owner, options);
+  }
+
+  listActiveRuns(owner) {
+    return runRepository.listActiveRuns(owner);
   }
 
   updateRun(id, patch) {

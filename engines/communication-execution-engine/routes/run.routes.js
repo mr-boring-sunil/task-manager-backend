@@ -28,6 +28,10 @@ router.post(
   (req, res, next) => runController.createRun(req, res, next)
 );
 
+router.get('/history', authorize('process.read'), (req, res, next) =>
+  runController.history(req, res, next)
+);
+
 router.get('/:id', authorize('process.read'), (req, res, next) =>
   runController.getRunDetails(req, res, next)
 );
