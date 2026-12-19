@@ -870,6 +870,7 @@ class RunManager {
       ...freshRun,
       timeline: tl ? tl.events : [],
       artifacts,
+      resultsDirectory: this._usesPublishedOutput(freshRun) ? freshRun.outputDir : null,
     };
   }
 
@@ -947,11 +948,14 @@ class RunManager {
 
   async _publishOutputOnce(run) {
     if (process.platform === 'linux' && process.env.NODE_ENV !== 'test' &&
-        path.resolve(run.outputDir) === path.resolve(serverConfig.runs.baseDir, run.id, 'output')) {
+        !run.summary?.outputPublicationEmpty && path.resolve(run.outputDir) === path.resolve(serverConfig.runs.baseDir, run.id, 'output')) {
       const store = this._requireStore();
       try {
         const outputDir = await accountFiles.publish(run);
-        run = store.updateRun(run.id, { outputDir, summary: { ...run.summary, outputPublicationError: null } });
+        run = store.updateRun(run.id, {
+          ...(outputDir ? { outputDir } : {}),
+          summary: { ...run.summary, outputPublicationEmpty: outputDir === null, outputPublicationError: null },
+        });
       } catch (err) {
         seLogger.warn(`[RunManager] Output publication failed for ${run.id}: ${err.message}`);
         run = store.updateRun(run.id, {
@@ -996,6 +1000,7 @@ class RunManager {
 
     return rows
       .filter((a) => !a.deletedAt && (this._usesPublishedOutput(run) || fs.existsSync(a.filePath)))
+      .filter((a) => !accountFiles.isLegacyEmptyCapture(run, a, path.join(serverConfig.runs.baseDir, run.id, 'output')))
       .map((a) => ({
         ...a,
         deletable: isTerminal && Boolean(a.btSent),
@@ -1004,7 +1009,9 @@ class RunManager {
 
   _usesPublishedOutput(run) {
     return process.platform === 'linux' && process.env.NODE_ENV !== 'test' &&
-      path.basename(run.outputDir) === run.id && path.basename(path.dirname(run.outputDir)) === 'Runs';
+      path.basename(path.dirname(run.outputDir)) === 'Runs' &&
+      path.basename(path.dirname(path.dirname(run.outputDir))) === 'Task Manager' &&
+      [run.id, accountFiles.resultFolderName(run)].includes(path.basename(run.outputDir));
   }
 
   _resolveSafeArtifactPath(run, filename) {

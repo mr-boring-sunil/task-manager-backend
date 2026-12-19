@@ -97,12 +97,62 @@ async function withSnapshot(user, targetPath, use) {
   }
 }
 
+function resultFolderName(run) {
+  const label = run.sourceFilename.normalize('NFC')
+    .replace(/[^\p{L}\p{N} _-]/gu, ' ').replace(/ +/g, ' ').trim();
+  const shortLabel = Array.from(label).slice(0, 48).join('').trim() || 'Run';
+  const time = new Date(run.createdAt).toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-');
+  return `${shortLabel} ? ${time} UTC ? ${run.id.slice(4)}`;
+}
+
+function capturePath(outputDir, stream) {
+  return [path.join(outputDir, '..', `supervisor-${stream}.log`),
+    path.join(outputDir, `.taskmgr-${stream}.log`)].find(candidate =>
+    fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile());
+}
+
+function isLegacyEmptyCapture(run, artifact, workspace) {
+  if (artifact.sizeBytes !== 0 || path.basename(run.outputDir) !== run.id) return false;
+  const match = /^(_*)task-manager-(stdout|stderr)\.log$/.exec(artifact.filename);
+  if (!match) return false;
+  try {
+    const source = capturePath(workspace, match[2]);
+    if (!source || fs.lstatSync(source).size !== 0) return false;
+    let generated = `task-manager-${match[2]}.log`;
+    while (fs.lstatSync(path.join(workspace, generated), { throwIfNoEntry: false })?.isFile()) {
+      generated = `_${generated}`;
+    }
+    return artifact.filename === generated;
+  } catch {
+    return false;
+  }
+}
+
 async function publish(run) {
   if (!/^run_[a-f0-9]+$/.test(run.id)) throw new Error('Invalid result ID');
   if (await fs.promises.realpath(run.outputDir) !== path.resolve(run.outputDir)) {
     throw new Error('Run output directory must not be a symbolic link');
   }
-  const args = await command(run.ownerUsername, { operation: 'publish', runId: run.id });
+  const files = new Map();
+  for (const entry of await fs.promises.readdir(run.outputDir, { withFileTypes: true })) {
+    if (entry.isFile() && !entry.name.startsWith('.taskmgr-')) {
+      files.set(entry.name, path.join(run.outputDir, entry.name));
+    }
+  }
+  const names = new Set([...files.keys()].map(name => name.toLowerCase()));
+  const captures = new Set();
+  for (const [stream, label] of [['stdout', 'Standard output'], ['stderr', 'Standard error']]) {
+    const source = capturePath(run.outputDir, stream);
+    if (!source || fs.lstatSync(source).size === 0) continue;
+    let name = `${label}.log`;
+    for (let suffix = 2; names.has(name.toLowerCase()); suffix++) {
+      name = `${label} (${suffix}).log`;
+    }
+    names.add(name.toLowerCase());
+    files.set(name, source);
+    captures.add(name);
+  }
+  const args = await command(run.ownerUsername, { operation: 'publish', runId: run.id, folderName: resultFolderName(run) });
   const child = spawn('/usr/bin/setpriv', args, { cwd: '/', stdio: ['pipe', 'pipe', 'ignore'] });
   const result = new Promise((resolve, reject) => {
     let stdout = '';
@@ -116,23 +166,10 @@ async function publish(run) {
   const archive = archiver('zip');
   const writing = pipeline(archive, child.stdin);
   try {
-    const files = new Map();
-    for (const entry of await fs.promises.readdir(run.outputDir, { withFileTypes: true })) {
-      if (entry.isFile() && !entry.name.startsWith('.taskmgr-')) {
-        files.set(entry.name, path.join(run.outputDir, entry.name));
-      }
-    }
-    for (const log of ['stdout', 'stderr']) {
-      const candidates = [path.join(run.outputDir, '..', `supervisor-${log}.log`), path.join(run.outputDir, `.taskmgr-${log}.log`)];
-      const source = candidates.find((candidate) => fs.existsSync(candidate));
-      if (!source) continue;
-      let name = `task-manager-${log}.log`;
-      while (files.has(name)) name = `_${name}`;
-      files.set(name, source);
-    }
     for (const [name, source] of files) {
       const handle = await fs.promises.open(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-      if (!(await handle.stat()).isFile()) {
+      const stat = await handle.stat();
+      if (!stat.isFile() || (captures.has(name) && stat.size === 0)) {
         await handle.close();
         continue;
       }
@@ -148,4 +185,4 @@ async function publish(run) {
   }
 }
 
-module.exports = { access, download, publish, withSnapshot };
+module.exports = { access, download, publish, withSnapshot, resultFolderName, isLegacyEmptyCapture };

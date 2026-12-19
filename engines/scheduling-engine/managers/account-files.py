@@ -49,7 +49,11 @@ def run(request):
             folder.mkdir(mode=0o700, exist_ok=True)
             if folder.stat().st_uid != account.pw_uid or folder.stat().st_mode & 0o077:
                 raise PermissionError('Results directory must be private and owned by you')
-        result = checked(result_root / request['runId'], write=True)
+        folder_name = request['folderName']
+        if Path(folder_name).name != folder_name or folder_name in ('', '.', '..'):
+            raise ValueError('Invalid result folder name')
+        legacy = result_root / request['runId']
+        result = checked(legacy if legacy.exists() else result_root / folder_name, write=True)
         if result.exists():
             if result.is_dir() and result.stat().st_uid == account.pw_uid and not result.stat().st_mode & 0o077:
                 with open(os.devnull, 'wb') as sink:
@@ -63,6 +67,8 @@ def run(request):
             output = temporary / 'output'
             output.mkdir(mode=0o700)
             with zipfile.ZipFile(temporary / 'input.zip') as archive:
+                if not archive.infolist():
+                    return None
                 for entry in archive.infolist():
                     if Path(entry.filename).name != entry.filename or entry.filename in ('.', '..') or entry.is_dir():
                         raise ValueError('Invalid result filename')
@@ -188,8 +194,9 @@ try:
                   if ':' in line)
     if os.geteuid() == 0 or int(status['CapEff'], 16) or int(status['CapPrm'], 16):
         raise PermissionError('File helper must run without elevated privileges')
-    result = run(json.loads(sys.argv[1]))
-    if result is not None:
+    request = json.loads(sys.argv[1])
+    result = run(request)
+    if result is not None or request['operation'] == 'publish':
         print(json.dumps({'data': result}))
 except (OSError, ValueError, zipfile.BadZipFile) as error:
     print(json.dumps({'error': str(error)}))
